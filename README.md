@@ -17,20 +17,26 @@ The system behind our friend group's yearly awards ceremony. Friends vote in eac
                              │ HTTP / JSON
                              ▼
  ┌──────────────────── backend (FastAPI) ────────────────────┐
- │  receives votes, stores them in a pandas DataFrame,       │
- │  aggregates per category and returns the rankings         │
- └───────────────────────────────────────────────────────────┘
+ │  receives votes, stores them in Postgres, aggregates      │
+ │  per category with pandas and returns the rankings        │
+ └───────────────────────────┬───────────────────────────────┘
+                             │ SQL
+                             ▼
+                  ┌──────── Postgres ────────┐
+                  │  editions, categories,   │
+                  │  nominees, votes         │
+                  └──────────────────────────┘
 ```
 
 - **Voting:** each friend picks one nominee per category.
-- **Results:** the backend keeps votes in a pandas DataFrame and computes counts and rankings with `groupby`.
+- **Results:** the backend stores votes in Postgres, scoped by edition so each year's data is kept, and computes counts and rankings with pandas `groupby`.
 - **Ceremony:** the host view gets results from the API and reveals winners on screen.
 
 ## Stack
 
 | Part | Tech |
 |------|------|
-| `backend/` | Python 3.14, [FastAPI](https://fastapi.tiangolo.com/), [pandas](https://pandas.pydata.org/), managed with [uv](https://docs.astral.sh/uv/), linted with [Ruff](https://docs.astral.sh/ruff/) |
+| `backend/` | Python 3.14, [FastAPI](https://fastapi.tiangolo.com/), [pandas](https://pandas.pydata.org/), [PostgreSQL](https://www.postgresql.org/), managed with [uv](https://docs.astral.sh/uv/), linted with [Ruff](https://docs.astral.sh/ruff/) |
 | `frontend/` | [Nuxt 4](https://nuxt.com/), Vue 3, [Nuxt UI](https://ui.nuxt.com/), Tailwind CSS 4, Pinia / Pinia ORM, managed with [pnpm](https://pnpm.io/) |
 
 ## Getting started
@@ -65,7 +71,7 @@ Other scripts: `pnpm build`, `pnpm preview`, `pnpm generate`.
 
 ```
 pysandu-awards/
-├── backend/            FastAPI + pandas service
+├── backend/            FastAPI + pandas service (Postgres storage)
 │   ├── pyproject.toml
 │   └── src/backend/
 └── frontend/           Nuxt app (voting + live host view)
