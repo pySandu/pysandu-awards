@@ -1,8 +1,8 @@
 """modelo por edicao
 
-Revision ID: 2bfc42210f6b
+Revision ID: 615696989d70
 Revises:
-Create Date: 2026-12-10 19:51:56.978249
+Create Date: 2026-12-10 20:12:47.191183
 
 """
 
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "2bfc42210f6b"
+revision: str = "615696989d70"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -40,6 +40,9 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("edicao_id", sa.Integer(), nullable=False),
         sa.Column("nome", sa.String(length=120), nullable=False),
+        sa.Column(
+            "texto_livre", sa.Boolean(), server_default=sa.text("false"), nullable=False
+        ),
         sa.ForeignKeyConstraint(
             ["edicao_id"],
             ["edicao.id"],
@@ -116,13 +119,18 @@ def upgrade() -> None:
         "resultado",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("categoria_id", sa.Integer(), nullable=False),
-        sa.Column("indicado_id", sa.Integer(), nullable=False),
-        sa.Column("votos", sa.Integer(), nullable=False),
+        sa.Column("indicado_id", sa.Integer(), nullable=True),
+        sa.Column("texto", sa.String(length=280), nullable=True),
+        sa.Column("votos", sa.Integer(), nullable=True),
         sa.Column(
             "revelado_em",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
+        ),
+        sa.CheckConstraint(
+            "(indicado_id IS NULL) <> (texto IS NULL)",
+            name="resultado_indicado_ou_texto",
         ),
         sa.ForeignKeyConstraint(
             ["categoria_id"],
@@ -143,7 +151,11 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("token_hash", sa.String(length=64), nullable=True),
         sa.Column("categoria_id", sa.Integer(), nullable=False),
-        sa.Column("indicado_id", sa.Integer(), nullable=False),
+        sa.Column("indicado_id", sa.Integer(), nullable=True),
+        sa.Column("texto", sa.String(length=280), nullable=True),
+        sa.CheckConstraint(
+            "(indicado_id IS NULL) <> (texto IS NULL)", name="voto_indicado_ou_texto"
+        ),
         sa.ForeignKeyConstraint(
             ["categoria_id"],
             ["categoria.id"],

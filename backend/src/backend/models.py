@@ -1,11 +1,13 @@
 from datetime import datetime
 
 from sqlalchemy import (
+    CheckConstraint,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     String,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -43,6 +45,8 @@ class Categoria(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     edicao_id: Mapped[int] = mapped_column(ForeignKey("edicao.id"), index=True)
     nome: Mapped[str] = mapped_column(String(120))
+    # Texto livre: o amigo escreve a resposta e o host escolhe o(s) vencedor(es).
+    texto_livre: Mapped[bool] = mapped_column(server_default=false())
 
     edicao: Mapped[Edicao] = relationship(back_populates="categorias")
     indicados: Mapped[list[Indicado]] = relationship(back_populates="categoria")
@@ -83,17 +87,26 @@ class Voto(Base):
         ForeignKeyConstraint(
             ["indicado_id", "categoria_id"], ["indicado.id", "indicado.categoria_id"]
         ),
+        CheckConstraint(
+            "(indicado_id IS NULL) <> (texto IS NULL)", name="voto_indicado_ou_texto"
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # Nulo após anonimização (R18); NULLs não colidem na restrição de unicidade.
     token_hash: Mapped[str | None] = mapped_column(String(64))
     categoria_id: Mapped[int] = mapped_column(ForeignKey("categoria.id"), index=True)
-    indicado_id: Mapped[int]
+    # Exatamente um dos dois: indicado escolhido ou resposta em texto livre.
+    # shortcut: o banco não confere se o tipo bate com categoria.texto_livre; a API de voto (M2) valida.
+    indicado_id: Mapped[int | None]
+    texto: Mapped[str | None] = mapped_column(String(280))
 
 
 class Resultado(Base):
-    """Uma linha por vencedor; empate não resolvido grava mais de uma (R3)."""
+    """Uma linha por vencedor; empate não resolvido grava mais de uma (R3).
+
+    Em texto livre o host pode marcar mais de uma resposta vencedora.
+    """
 
     __tablename__ = "resultado"
     __table_args__ = (
@@ -101,12 +114,19 @@ class Resultado(Base):
         ForeignKeyConstraint(
             ["indicado_id", "categoria_id"], ["indicado.id", "indicado.categoria_id"]
         ),
+        CheckConstraint(
+            "(indicado_id IS NULL) <> (texto IS NULL)",
+            name="resultado_indicado_ou_texto",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     categoria_id: Mapped[int] = mapped_column(ForeignKey("categoria.id"), index=True)
-    indicado_id: Mapped[int]
-    votos: Mapped[int]
+    indicado_id: Mapped[int | None]
+    # Resposta vencedora escolhida pelo host numa categoria de texto livre.
+    texto: Mapped[str | None] = mapped_column(String(280))
+    # Nulo quando o vencedor é escolhido pelo host, sem contagem.
+    votos: Mapped[int | None]
     revelado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

@@ -17,11 +17,11 @@ erDiagram
 
     edicao { int id PK  int ano UK  timestamptz encerrada_em }
     pessoa { int id PK  string nome }
-    categoria { int id PK  int edicao_id FK  string nome }
+    categoria { int id PK  int edicao_id FK  string nome  bool texto_livre }
     indicado { int id PK  int categoria_id FK  int pessoa_id FK "nulo se não é pessoa"  string nome }
     votante { int id PK  int pessoa_id FK  int edicao_id FK  string token_hash UK }
-    voto { int id PK  string token_hash "nulo após anonimizar"  int categoria_id FK  int indicado_id FK }
-    resultado { int id PK  int categoria_id FK  int indicado_id FK  int votos  timestamptz revelado_em }
+    voto { int id PK  string token_hash "nulo após anonimizar"  int categoria_id FK  int indicado_id FK "nulo em texto livre"  string texto "nulo se há indicado" }
+    resultado { int id PK  int categoria_id FK  int indicado_id FK "nulo em texto livre"  string texto "nulo se há indicado"  int votos "nulo se o host escolheu"  timestamptz revelado_em }
     desempate { int id PK  int categoria_id FK,UK  timestamptz aberto_em  timestamptz fechado_em }
 ```
 
@@ -36,3 +36,4 @@ erDiagram
 | R18: anonimizar mantém totais | `voto.token_hash` aceita nulo; NULLs não colidem na unicidade, e as linhas (totais) continuam. |
 | Voto/resultado coerentes | FK composta `(indicado_id, categoria_id)` → `indicado (id, categoria_id)`: não dá para votar num indicado de outra categoria. |
 | R3: empate divide o prêmio | `resultado` tem uma linha por vencedor (`UNIQUE categoria_id, indicado_id`). |
+| Categoria de texto livre | `categoria.texto_livre`: o amigo escreve a resposta em `voto.texto` (até 280 caracteres) e o host escolhe uma ou mais respostas vencedoras, gravadas em `resultado.texto` com `votos` nulo. Um `CHECK` exige exatamente um de `indicado_id` ou `texto` em `voto` e em `resultado`. Que o tipo do voto combine com a categoria é validado pela API. |

@@ -3,7 +3,7 @@ from sqlalchemy import inspect, select
 from sqlalchemy.exc import IntegrityError
 
 from backend.db import engine
-from backend.models import Categoria, Edicao, Indicado, Pessoa, Votante, Voto
+from backend.models import Categoria, Edicao, Indicado, Pessoa, Resultado, Votante, Voto
 
 
 def test_migracoes_criam_o_schema(migrated):
@@ -142,6 +142,55 @@ def test_votante_unico_por_edicao(db):
             Votante(pessoa_id=ana.id, edicao_id=e26.id, token_hash="a" * 64),
             Votante(pessoa_id=ana.id, edicao_id=e26.id, token_hash="b" * 64),
         ]
+    )
+    with pytest.raises(IntegrityError):
+        db.flush()
+
+
+def test_categoria_de_texto_livre(db):
+    e26, _ = _edicoes(db)
+    frase = Categoria(edicao=e26, nome="Frase do ano", texto_livre=True)
+    db.add(frase)
+    db.flush()
+    db.add_all(
+        [
+            Voto(token_hash="a" * 64, categoria_id=frase.id, texto="Bora que bora"),
+            Voto(token_hash="b" * 64, categoria_id=frase.id, texto="Já tô chegando"),
+        ]
+    )
+    db.flush()
+    # O host escolhe duas respostas vencedoras, sem contagem de votos.
+    db.add_all(
+        [
+            Resultado(categoria_id=frase.id, texto="Bora que bora"),
+            Resultado(categoria_id=frase.id, texto="Já tô chegando"),
+        ]
+    )
+    db.flush()
+
+
+def test_categoria_comum_por_padrao(db):
+    e26, _ = _edicoes(db)
+    cat = Categoria(edicao=e26, nome="Melhor meme")
+    db.add(cat)
+    db.flush()
+    db.refresh(cat)
+    assert cat.texto_livre is False
+
+
+@pytest.mark.parametrize("modelo", [Voto, Resultado])
+@pytest.mark.parametrize("com_indicado,texto", [(True, "e os dois?"), (False, None)])
+def test_exige_indicado_ou_texto(db, modelo, com_indicado, texto):
+    e26, _ = _edicoes(db)
+    cat = Categoria(edicao=e26, nome="Melhor meme", indicados=[Indicado(nome="Bruno")])
+    db.add(cat)
+    db.flush()
+    db.add(
+        modelo(
+            categoria_id=cat.id,
+            indicado_id=cat.indicados[0].id if com_indicado else None,
+            texto=texto,
+        )
     )
     with pytest.raises(IntegrityError):
         db.flush()
