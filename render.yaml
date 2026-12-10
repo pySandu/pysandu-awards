@@ -1,0 +1,21 @@
+# Blueprint do backend no Render (plano free). Postgres fica no Neon: DATABASE_URL é preenchida no painel.
+services:
+  - type: web
+    name: pysandu-awards-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    branch: main
+    autoDeploy: true
+    buildCommand: uv sync --frozen --no-dev
+    startCommand: uv run alembic upgrade head && uv run fastapi run --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
