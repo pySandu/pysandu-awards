@@ -38,15 +38,27 @@ class Pessoa(Base):
     indicacoes: Mapped[list[Indicado]] = relationship(back_populates="pessoa")
 
 
+ESTADOS_CATEGORIA = ("nao_aberta", "aberta", "fechada")
+
+
 class Categoria(Base):
     __tablename__ = "categoria"
-    __table_args__ = (UniqueConstraint("edicao_id", "nome"),)
+    __table_args__ = (
+        UniqueConstraint("edicao_id", "nome"),
+        CheckConstraint(
+            "estado IN ('nao_aberta', 'aberta', 'fechada')", name="categoria_estado"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     edicao_id: Mapped[int] = mapped_column(ForeignKey("edicao.id"), index=True)
     nome: Mapped[str] = mapped_column(String(120))
     # Texto livre: o amigo escreve a resposta e o host escolhe o(s) vencedor(es).
     texto_livre: Mapped[bool] = mapped_column(server_default=false())
+    # Só a categoria aberta recebe votos (R10).
+    estado: Mapped[str] = mapped_column(String(12), server_default="nao_aberta")
+    # Criada com a edição e apurada pelas vitórias, nunca votada (R13).
+    ballon_dor: Mapped[bool] = mapped_column(server_default=false())
 
     edicao: Mapped[Edicao] = relationship(back_populates="categorias")
     indicados: Mapped[list[Indicado]] = relationship(back_populates="categoria")
@@ -75,7 +87,10 @@ class Votante(Base):
     pessoa_id: Mapped[int] = mapped_column(ForeignKey("pessoa.id"))
     edicao_id: Mapped[int] = mapped_column(ForeignKey("edicao.id"), index=True)
     # SHA-256 hex do token do link; o token em texto puro nunca é gravado.
-    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # Nulo até o host gerar os links da edição.
+    token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+
+    pessoa: Mapped[Pessoa] = relationship()
 
 
 class Voto(Base):
@@ -97,7 +112,7 @@ class Voto(Base):
     token_hash: Mapped[str | None] = mapped_column(String(64))
     categoria_id: Mapped[int] = mapped_column(ForeignKey("categoria.id"), index=True)
     # Exatamente um dos dois: indicado escolhido ou resposta em texto livre.
-    # shortcut: o banco não confere se o tipo bate com categoria.texto_livre; a API de voto (M2) valida.
+    # O tipo (indicado ou texto) conforme categoria.texto_livre é validado pela API de voto.
     indicado_id: Mapped[int | None]
     texto: Mapped[str | None] = mapped_column(String(280))
 
