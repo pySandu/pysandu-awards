@@ -173,3 +173,78 @@ def test_host_nao_ve_votos_individuais(api):
     for texto in respostas:
         assert hash_ not in texto and token not in texto
         assert "token" not in texto and "voto" not in texto
+
+
+def _votante(api, eid, pessoa_id):
+    return api.post(
+        f"/admin/edicoes/{eid}/votantes", json={"pessoa_id": pessoa_id}
+    ).json()
+
+
+def test_categoria_do_grupo_indica_os_votantes(api):
+    eid = _edicao(api)
+    ana, bruno, caio = (_pessoa(api, n) for n in ("Ana", "Bruno", "Caio"))
+    for p in (bruno, ana):
+        _votante(api, eid, p)
+    cat = _categoria(api, eid, "Mais atrasado", grupo=True)
+    assert cat["grupo"] and {i["pessoa_id"] for i in cat["indicados"]} == {ana, bruno}
+    r = api.post(f"/admin/edicoes/{eid}/votantes", json={"pessoa_id": ana})
+    assert r.status_code == 409
+    # Quem entra depois passa a ser indicado em toda categoria do grupo.
+    _votante(api, eid, caio)
+    detalhe = api.get(f"/admin/edicoes/{eid}").json()
+    grupo = next(c for c in detalhe["categorias"] if c["id"] == cat["id"])
+    assert {i["pessoa_id"] for i in grupo["indicados"]} == {ana, bruno, caio}
+
+
+def test_categoria_do_grupo_nao_aceita_indicados_escolhidos(api):
+    eid = _edicao(api)
+    _votante(api, eid, _pessoa(api, "Ana"))
+    cat = _categoria(api, eid, "Mais atrasado", grupo=True)
+    assert (
+        api.post(
+            f"/admin/categorias/{cat['id']}/indicados", json={"nome": "x"}
+        ).status_code
+        == 422
+    )
+    assert (
+        api.delete(f"/admin/indicados/{cat['indicados'][0]['id']}").status_code == 422
+    )
+    for body in (
+        {"nome": "A", "grupo": True, "texto_livre": True},
+        {"nome": "B", "grupo": True, "indicados": [{"nome": "x"}]},
+    ):
+        assert (
+            api.post(f"/admin/edicoes/{eid}/categorias", json=body).status_code == 422
+        )
+
+
+def test_sair_do_grupo_tira_das_categorias(api):
+    eid = _edicao(api)
+    ana, bruno = _pessoa(api, "Ana"), _pessoa(api, "Bruno")
+    _votante(api, eid, ana)
+    v = _votante(api, eid, bruno)
+    cat = _categoria(api, eid, "Mais atrasado", grupo=True)
+    assert api.delete(f"/admin/votantes/{v['id']}").status_code == 204
+    detalhe = api.get(f"/admin/edicoes/{eid}").json()
+    grupo = next(c for c in detalhe["categorias"] if c["id"] == cat["id"])
+    assert [i["pessoa_id"] for i in grupo["indicados"]] == [ana]
+
+
+def test_votado_no_grupo_nao_sai(api):
+    eid = _edicao(api)
+    ana, dani = _pessoa(api, "Ana"), _pessoa(api, "Dani")
+    _votante(api, eid, ana)
+    dani_v = _votante(api, eid, dani)
+    cat = _categoria(api, eid, "Mais atrasado", grupo=True)
+    api.patch(f"/admin/categorias/{cat['id']}", json={"estado": "aberta"})
+    token = api.post(f"/admin/edicoes/{eid}/links").json()
+    ana_token = next(link["token"] for link in token if link["nome"] == "Ana")
+    alvo = next(i["id"] for i in cat["indicados"] if i["pessoa_id"] == dani)
+    api.put(
+        f"/cedula/votos/{cat['id']}",
+        json={"indicado_id": alvo},
+        headers={"Authorization": f"Bearer {ana_token}"},
+    ).raise_for_status()
+    # Dani já tem link, e também recebeu voto: não pode sair.
+    assert api.delete(f"/admin/votantes/{dani_v['id']}").status_code == 409

@@ -13,7 +13,13 @@ const ESTADOS: Record<Estado, { rotulo: string, cor: 'neutral' | 'primary' | 'wa
 }
 
 const nome = ref('')
-const textoLivre = ref(false)
+type Tipo = 'grupo' | 'indicados' | 'texto'
+const TIPOS = [
+  { value: 'grupo', label: 'Todo o grupo', description: 'Cada um vota em qualquer votante da edição, menos em si mesmo.' },
+  { value: 'indicados', label: 'Indicados escolhidos', description: 'Você define as opções: pessoas ou coisas.' },
+  { value: 'texto', label: 'Resposta escrita', description: 'Os amigos escrevem; você escolhe a vencedora.' }
+]
+const tipo = ref<Tipo>('grupo')
 const pessoasIndicadas = ref<number[]>([])
 const outros = ref<string[]>([])
 const outroNome = ref('')
@@ -37,13 +43,13 @@ async function acao(fn: () => Promise<unknown>, sucesso?: string) {
 
 async function criar() {
   salvando.value = true
-  const indicados = textoLivre.value
+  const indicados = tipo.value !== 'indicados'
     ? []
     : [...pessoasIndicadas.value.map(pessoa_id => ({ pessoa_id })), ...outros.value.map(n => ({ nome: n }))]
   await acao(async () => {
     await adminFetch(`/admin/edicoes/${props.detalhe.id}/categorias`, {
       method: 'POST',
-      body: { nome: nome.value, texto_livre: textoLivre.value, indicados }
+      body: { nome: nome.value, grupo: tipo.value === 'grupo', texto_livre: tipo.value === 'texto', indicados }
     })
     nome.value = ''
     pessoasIndicadas.value = []
@@ -72,7 +78,7 @@ const apagar = (c: Categoria) =>
   acao(() => adminFetch(`/admin/categorias/${c.id}`, { method: 'DELETE' }), `“${c.nome}” apagada`)
 
 const podeCriar = computed(() =>
-  nome.value.trim() && (textoLivre.value || pessoasIndicadas.value.length + outros.value.length > 0))
+  nome.value.trim() && (tipo.value !== 'indicados' || pessoasIndicadas.value.length + outros.value.length > 0))
 </script>
 
 <template>
@@ -88,11 +94,14 @@ const podeCriar = computed(() =>
               <template v-if="c.ballon_dor">
                 Vai para quem venceu mais categorias. Revelado por último.
               </template>
+              <template v-else-if="c.grupo">
+                Todo o grupo, menos quem vota: {{ c.indicados.length }} {{ c.indicados.length === 1 ? 'pessoa' : 'pessoas' }}
+              </template>
               <template v-else-if="c.texto_livre">
                 Resposta escrita. Você escolhe a vencedora.
               </template>
             </p>
-            <div v-if="!c.ballon_dor && !c.texto_livre" class="mt-2 flex flex-wrap items-center gap-2">
+            <div v-if="!c.ballon_dor && !c.texto_livre && !c.grupo" class="mt-2 flex flex-wrap items-center gap-2">
               <span
                 v-for="i in c.indicados"
                 :key="i.id"
@@ -178,8 +187,8 @@ const podeCriar = computed(() =>
       <UFormField label="Nome" required>
         <UInput v-model="nome" placeholder="Melhor meme" class="w-full" />
       </UFormField>
-      <USwitch v-model="textoLivre" label="Resposta escrita" description="Os amigos escrevem; você escolhe a vencedora." />
-      <template v-if="!textoLivre">
+      <URadioGroup v-model="tipo" :items="TIPOS" variant="card" legend="Quem pode ser votado" />
+      <template v-if="tipo === 'indicados'">
         <UFormField label="Pessoas indicadas">
           <USelectMenu
             v-model="pessoasIndicadas"

@@ -122,8 +122,22 @@ function textoMudou(c: CategoriaCedula) {
       </div>
 
       <template v-if="!c.texto_livre">
+        <!-- Muitas opções (categoria do grupo): lista com busca em vez de uma parede de cartões. -->
+        <USelectMenu
+          v-if="c.indicados.length > 6"
+          :model-value="c.voto?.indicado_id ?? undefined"
+          :items="c.indicados.map(i => ({ label: i.nome, value: i.id }))"
+          value-key="value"
+          :disabled="salvando === c.id"
+          :aria-labelledby="`categoria-${c.id}`"
+          :search-input="{ placeholder: 'Buscar no grupo' }"
+          placeholder="Escolha alguém do grupo"
+          size="xl"
+          class="mt-5 w-full"
+          @update:model-value="(id) => votar(c, { indicado_id: Number(id) })"
+        />
         <URadioGroup
-          v-if="c.indicados.length"
+          v-else-if="c.indicados.length"
           :model-value="c.voto?.indicado_id ?? undefined"
           :items="c.indicados.map(i => ({ label: i.nome, value: i.id }))"
           :disabled="salvando === c.id"

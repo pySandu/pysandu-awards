@@ -61,6 +61,7 @@ class CategoriaOut(BaseModel):
     nome: str
     estado: str
     texto_livre: bool
+    grupo: bool
     ballon_dor: bool
     indicados: list[IndicadoOut]
 
@@ -89,6 +90,7 @@ def _categoria_out(c: Categoria) -> CategoriaOut:
         nome=c.nome,
         estado=c.estado,
         texto_livre=c.texto_livre,
+        grupo=c.grupo,
         ballon_dor=c.ballon_dor,
         indicados=[
             IndicadoOut(id=i.id, nome=i.nome, pessoa_id=i.pessoa_id)
@@ -213,9 +215,31 @@ def _novo_indicado(session: Session, body: IndicadoIn) -> Indicado:
 
 
 class CategoriaIn(BaseModel):
+    """Três tipos: todo o grupo (grupo), indicados escolhidos, ou resposta escrita."""
+
     nome: Nome
+    grupo: bool = False
     texto_livre: bool = False
     indicados: list[IndicadoIn] = []
+
+
+def _indicados_do_grupo(session: Session, edicao_id: int) -> list[Indicado]:
+    votantes = session.scalars(
+        select(Votante)
+        .join(Pessoa)
+        .where(Votante.edicao_id == edicao_id)
+        .options(selectinload(Votante.pessoa))
+        .order_by(Pessoa.nome)
+    )
+    return [Indicado(nome=v.pessoa.nome, pessoa_id=v.pessoa_id) for v in votantes]
+
+
+def _categorias_do_grupo(session: Session, edicao_id: int) -> list[Categoria]:
+    return list(
+        session.scalars(
+            select(Categoria).where(Categoria.edicao_id == edicao_id, Categoria.grupo)
+        )
+    )
 
 
 @router.post("/edicoes/{edicao_id}/categorias", status_code=201)
@@ -223,13 +247,23 @@ def criar_categoria(
     edicao_id: int, body: CategoriaIn, session: SessionDep
 ) -> CategoriaOut:
     _get(session, Edicao, edicao_id, "Edição")
-    if body.texto_livre and body.indicados:
-        raise HTTPException(422, "Categoria de texto livre não tem indicados.")
+    if body.grupo and body.texto_livre:
+        raise HTTPException(422, "Escolha um tipo: todo o grupo ou resposta escrita.")
+    if (body.texto_livre or body.grupo) and body.indicados:
+        raise HTTPException(
+            422, "Este tipo de categoria não recebe indicados escolhidos."
+        )
+    indicados = (
+        _indicados_do_grupo(session, edicao_id)
+        if body.grupo
+        else [_novo_indicado(session, i) for i in body.indicados]
+    )
     categoria = Categoria(
         edicao_id=edicao_id,
         nome=body.nome.strip(),
+        grupo=body.grupo,
         texto_livre=body.texto_livre,
-        indicados=[_novo_indicado(session, i) for i in body.indicados],
+        indicados=indicados,
     )
     session.add(categoria)
     _commit(session, f"Já existe a categoria “{categoria.nome}” nesta edição.")
@@ -281,8 +315,8 @@ def adicionar_indicado(
     categoria_id: int, body: IndicadoIn, session: SessionDep
 ) -> IndicadoOut:
     categoria = _get(session, Categoria, categoria_id, "Categoria")
-    if categoria.texto_livre or categoria.ballon_dor:
-        raise HTTPException(422, "Esta categoria não recebe indicados.")
+    if categoria.texto_livre or categoria.ballon_dor or categoria.grupo:
+        raise HTTPException(422, "Esta categoria não recebe indicados escolhidos.")
     indicado = _novo_indicado(session, body)
     categoria.indicados.append(indicado)
     session.commit()
@@ -292,6 +326,10 @@ def adicionar_indicado(
 @router.delete("/indicados/{indicado_id}", status_code=204)
 def apagar_indicado(indicado_id: int, session: SessionDep) -> None:
     indicado = _get(session, Indicado, indicado_id, "Indicado")
+    if indicado.categoria.grupo:
+        raise HTTPException(
+            422, "Nesta categoria os indicados são os votantes da edição."
+        )
     if _tem_votos(session, Voto.indicado_id == indicado_id):
         raise HTTPException(status.HTTP_409_CONFLICT, "O indicado já tem votos.")
     session.delete(indicado)
@@ -310,9 +348,15 @@ def adicionar_votante(
     edicao_id: int, body: VotanteIn, session: SessionDep
 ) -> VotanteOut:
     _get(session, Edicao, edicao_id, "Edição")
-    _get(session, Pessoa, body.pessoa_id, "Pessoa")
-    votante = Votante(edicao_id=edicao_id, pessoa_id=body.pessoa_id)
+    pessoa = _get(session, Pessoa, body.pessoa_id, "Pessoa")
+    # Consultas antes do add: um votante duplicado só estoura no _commit, como 409.
+    categorias = _categorias_do_grupo(session, edicao_id)
+    votante = Votante(edicao_id=edicao_id, pessoa_id=pessoa.id)
     session.add(votante)
+    session.add_all(
+        Indicado(categoria_id=c.id, nome=pessoa.nome, pessoa_id=pessoa.id)
+        for c in categorias
+    )
     _commit(session, "Essa pessoa já vota nesta edição.")
     return _votante_out(votante)
 
@@ -322,6 +366,21 @@ def remover_votante(votante_id: int, session: SessionDep) -> None:
     votante = _get(session, Votante, votante_id, "Votante")
     if votante.token_hash is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Este amigo já recebeu o link.")
+    indicacoes = session.scalars(
+        select(Indicado)
+        .join(Categoria)
+        .where(
+            Categoria.edicao_id == votante.edicao_id,
+            Categoria.grupo,
+            Indicado.pessoa_id == votante.pessoa_id,
+        )
+    ).all()
+    if indicacoes and _tem_votos(
+        session, Voto.indicado_id.in_([i.id for i in indicacoes])
+    ):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Este amigo já recebeu votos.")
+    for indicado in indicacoes:
+        session.delete(indicado)
     session.delete(votante)
     session.commit()
 

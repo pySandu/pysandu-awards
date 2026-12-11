@@ -9,6 +9,7 @@ export interface Categoria {
   nome: string
   estado: Estado
   texto_livre: boolean
+  grupo: boolean
   ballon_dor: boolean
   indicados: Indicado[]
 }

@@ -195,3 +195,24 @@ def test_registro_do_voto_sem_identidade_legivel(api, cena, db):
     valores = {str(getattr(voto, c.key)) for c in Voto.__table__.columns}
     assert token not in valores and "Ana" not in valores
     assert len(voto.token_hash) == 64
+
+
+def test_categoria_do_grupo_oferece_todos_menos_eu(api, cena, db):
+    p = {pe["nome"]: pe["id"] for pe in api.get("/admin/pessoas").json()}
+    for n in ("Caio", "Bruno"):
+        api.post(f"/admin/edicoes/{cena['eid']}/votantes", json={"pessoa_id": p[n]})
+    cat = api.post(
+        f"/admin/edicoes/{cena['eid']}/categorias",
+        json={"nome": "Mais chato", "grupo": True},
+    ).json()
+    api.patch(f"/admin/categorias/{cat['id']}", json={"estado": "aberta"})
+    cats = {
+        c["nome"]: c
+        for c in api.get("/cedula", headers=cena["auth"]).json()["categorias"]
+    }
+    assert [i["nome"] for i in cats["Mais chato"]["indicados"]] == ["Bruno", "Caio"]
+    eu = next(i["id"] for i in cat["indicados"] if i["pessoa_id"] == p["Ana"])
+    r = api.put(
+        f"/cedula/votos/{cat['id']}", json={"indicado_id": eu}, headers=cena["auth"]
+    )
+    assert r.status_code == 422 and _total(db) == 0

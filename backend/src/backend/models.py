@@ -48,6 +48,7 @@ class Categoria(Base):
         CheckConstraint(
             "estado IN ('nao_aberta', 'aberta', 'fechada')", name="categoria_estado"
         ),
+        CheckConstraint("NOT (grupo AND texto_livre)", name="categoria_um_tipo"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -55,6 +56,9 @@ class Categoria(Base):
     nome: Mapped[str] = mapped_column(String(120))
     # Texto livre: o amigo escreve a resposta e o host escolhe o(s) vencedor(es).
     texto_livre: Mapped[bool] = mapped_column(server_default=false())
+    # Aberta a todo o grupo: os votantes da edição viram os indicados, mantidos em
+    # sincronia pela API ao entrar ou sair votante.
+    grupo: Mapped[bool] = mapped_column(server_default=false())
     # Só a categoria aberta recebe votos (R10).
     estado: Mapped[str] = mapped_column(String(12), server_default="nao_aberta")
     # Criada com a edição e apurada pelas vitórias, nunca votada (R13).

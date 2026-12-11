@@ -105,7 +105,10 @@ def cedula(votante: VotanteDep, session: SessionDep) -> Cedula:
                 # O amigo não aparece como opção para si mesmo (R5).
                 indicados=[
                     IndicadoCedula(id=i.id, nome=i.nome)
-                    for i in sorted(c.indicados, key=lambda i: i.id)
+                    for i in sorted(
+                        c.indicados,
+                        key=lambda i: i.nome.casefold() if c.grupo else i.id,
+                    )
                     if i.pessoa_id is None or i.pessoa_id != votante.pessoa_id
                 ],
                 voto=VotoOut(

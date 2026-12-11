@@ -59,6 +59,11 @@ Funcionalidade: Voting UI mobile
       Quando "Ana" abre a categoria "Mais atrasado"
       Então só "Bruno" aparece como opção
 
+    Cenário: Categoria do grupo sem o próprio amigo
+      Dado a categoria "Rei do rolê" aberta a todo o grupo, com os votantes "Ana", "Bruno" e "Caio"
+      Quando "Ana" abre a categoria "Rei do rolê"
+      Então só "Bruno" e "Caio" aparecem como opção
+
     Cenário: Autovoto enviado direto à API
       Dado a categoria "Mais atrasado" aberta com os indicados "Ana" e "Bruno"
       Quando é enviado um voto do token de "Ana" para "Ana"
