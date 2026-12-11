@@ -9,8 +9,8 @@ export default defineNuxtConfig({
   // A cerimônia é sempre no escuro.
   colorMode: { preference: 'dark', fallback: 'dark' },
   runtimeConfig: {
-    // Sobrescrito por NUXT_PUBLIC_API_BASE (ex.: https://api.exemplo.com).
-    public: { apiBase: '' }
+    // Sobrescrito por NUXT_PUBLIC_API_BASE (ex.: https://api.exemplo.com); em dev, a API local.
+    public: { apiBase: process.env.NODE_ENV === 'production' ? '' : 'http://127.0.0.1:8000' }
   },
   routeRules: {
     // O token do amigo está na URL: não vazar por Referer nem renderizar no servidor.

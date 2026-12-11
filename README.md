@@ -51,11 +51,11 @@ The system behind our friend group's yearly awards ceremony. Friends vote in eac
 ```sh
 cd backend
 docker compose up -d                 # local Postgres (compose file is at the repo root)
-cp .env.example .env                 # then export the variables, e.g. `set -a; . ./.env; set +a`
+cp .env.example .env                 # then fill it in; `--env-file` below loads it
 uv sync                              # create .venv and install dependencies
-uv run alembic upgrade head          # create/upgrade the schema
-uv run fastapi dev                   # http://localhost:8000/docs
-uv run pytest                        # needs DATABASE_URL; tests rebuild the schema from scratch
+uv run --env-file .env alembic upgrade head          # create/upgrade the schema
+uv run --env-file .env fastapi dev                   # http://localhost:8000/docs
+uv run --env-file .env pytest                        # needs DATABASE_URL; tests rebuild the schema from scratch
 uv run ruff check .
 ```
 
@@ -73,7 +73,7 @@ Data model: [docs/modelo-dados.md](docs/modelo-dados.md). New migration after ch
 ```sh
 cd frontend
 pnpm install
-NUXT_PUBLIC_API_BASE=http://localhost:8000 pnpm dev   # http://localhost:3000
+pnpm dev   # http://localhost:3000, API at http://127.0.0.1:8000 (override with NUXT_PUBLIC_API_BASE)
 pnpm lint
 ```
 
