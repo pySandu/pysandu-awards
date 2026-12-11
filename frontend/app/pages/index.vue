@@ -87,7 +87,7 @@ const ATOS = [
       <figure class="relative mt-16 w-full sm:mt-20">
         <!-- O envelope lacrado pousado no canto do telão, prestes a ser aberto. -->
         <div class="pointer-events-none absolute -top-10 right-2 z-10 w-32 rotate-[-7deg] sm:-top-16 sm:-right-6 sm:w-52">
-          <Envelope />
+          <EnvelopeLacrado />
         </div>
         <div class="@container flex aspect-video items-center overflow-hidden rounded-sm border border-default bg-black">
           <TelaoPasso :tela="telao" />
