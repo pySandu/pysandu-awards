@@ -231,6 +231,17 @@ function textoMudou(c: CategoriaCedula) {
         {{ erros[c.id] }}
       </p>
     </section>
+
+    <p class="mt-10 text-xs text-dimmed">
+      Seu voto fica ligado só a um código do seu link, nunca ao seu nome, e ninguém vê em quem você votou.
+      Depois da cerimônia, nem esse código fica.
+      <a
+        href="https://github.com/pySandu/pysandu-awards/blob/main/docs/privacidade.md"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="underline underline-offset-2 hover:text-muted"
+      >Como tratamos seus dados</a>
+    </p>
   </template>
   </div>
 </template>

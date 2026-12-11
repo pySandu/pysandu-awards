@@ -406,3 +406,19 @@ def test_desempate_empatado_divide_o_premio(api, cer, empate, db):
     assert [v["nome"] for v in cer.telao()["vencedores"]] == ["Bruno", "Caio"]
     [r] = api.get("/resultados").json()
     assert [v["nome"] for v in r["vencedores"]] == ["Bruno", "Caio"]
+
+
+def test_reemitir_link_leva_o_voto_do_desempate(api, cer, empate, db):
+    """Reemitido no meio do desempate, o amigo não ganha um segundo voto."""
+    caio = cer.cats["Melhor meme"]["Caio"]
+    api.put("/cedula/desempate", json={"indicado_id": caio}, headers=empate["Ana"])
+    votante = next(
+        v
+        for v in api.get(f"/admin/edicoes/{cer.eid}").json()["votantes"]
+        if v["nome"] == "Ana"
+    )
+    novo = api.post(f"/admin/votantes/{votante['id']}/reemitir").json()["token"]
+    auth = {"Authorization": f"Bearer {novo}"}
+    assert api.get("/cedula", headers=auth).json()["desempate"]["voto"] == caio
+    api.put("/cedula/desempate", json={"indicado_id": caio}, headers=auth)
+    assert cer.controle()["votos_desempate"] == 1

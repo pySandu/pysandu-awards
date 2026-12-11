@@ -26,6 +26,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "pytest-bdd>=9.0.1",
 ]
 
 [tool.fastapi]

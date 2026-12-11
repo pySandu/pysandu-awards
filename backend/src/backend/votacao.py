@@ -49,7 +49,8 @@ def votante_do_token(
                 Votante.token_hash == hash_token(credentials.credentials)
             )
         )
-    if votante is None:
+    # Edição encerrada: o link para de valer, sem apagar nada (R18).
+    if votante is None or votante.edicao.encerrada_em is not None:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
             "Este link de votação não vale mais. Peça um novo ao host.",
