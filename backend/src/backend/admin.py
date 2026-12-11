@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import exists, select, update
+from sqlalchemy import delete, exists, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -186,8 +186,28 @@ def criar_pessoa(body: PessoaIn, session: SessionDep) -> PessoaOut:
 def renomear_pessoa(pessoa_id: int, body: PessoaIn, session: SessionDep) -> PessoaOut:
     pessoa = _get(session, Pessoa, pessoa_id, "Pessoa")
     pessoa.nome = body.nome.strip()
+    # Indicado guarda cópia do nome: corrigir o cadastro corrige as indicações.
+    session.execute(
+        update(Indicado).where(Indicado.pessoa_id == pessoa.id).values(nome=pessoa.nome)
+    )
     session.commit()
     return PessoaOut(id=pessoa.id, nome=pessoa.nome)
+
+
+@router.delete("/pessoas/{pessoa_id}", status_code=204)
+def remover_pessoa(pessoa_id: int, session: SessionDep) -> None:
+    _get(session, Pessoa, pessoa_id, "Pessoa")
+    # DELETE direto, sem o ORM anular indicado.pessoa_id: a FK de votante/indicado
+    # barra a remoção de quem participa de alguma edição.
+    try:
+        session.execute(delete(Pessoa).where(Pessoa.id == pessoa_id))
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Esta pessoa participa de uma edição. Tire-a dos votantes e indicados antes.",
+        ) from None
 
 
 # --- Categorias e indicados -------------------------------------------------

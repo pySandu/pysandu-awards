@@ -248,3 +248,39 @@ def test_votado_no_grupo_nao_sai(api):
     ).raise_for_status()
     # Dani já tem link, e também recebeu voto: não pode sair.
     assert api.delete(f"/admin/votantes/{dani_v['id']}").status_code == 409
+
+
+def test_renomear_pessoa_atualiza_indicacoes(api):
+    eid = _edicao(api)
+    ana = _pessoa(api, "Ana")
+    cat = _categoria(api, eid, "Melhor meme", [{"pessoa_id": ana}])
+    assert (
+        api.patch(f"/admin/pessoas/{ana}", json={"nome": "Ana Paula"}).status_code
+        == 200
+    )
+    detalhe = api.get(f"/admin/edicoes/{eid}").json()
+    indicados = next(c for c in detalhe["categorias"] if c["id"] == cat["id"])[
+        "indicados"
+    ]
+    assert indicados[0]["nome"] == "Ana Paula"
+
+
+def test_remover_pessoa(api):
+    ana = _pessoa(api, "Ana")
+    assert api.delete(f"/admin/pessoas/{ana}").status_code == 204
+    assert api.get("/admin/pessoas").json() == []
+    assert api.delete(f"/admin/pessoas/{ana}").status_code == 404
+
+
+def test_nao_remove_pessoa_que_participa_de_edicao(api):
+    eid = _edicao(api)
+    ana = _pessoa(api, "Ana")
+    api.post(f"/admin/edicoes/{eid}/votantes", json={"pessoa_id": ana})
+    assert api.delete(f"/admin/pessoas/{ana}").status_code == 409
+
+
+def test_nao_remove_pessoa_indicada(api):
+    eid = _edicao(api)
+    ana = _pessoa(api, "Ana")
+    _categoria(api, eid, "Melhor meme", [{"pessoa_id": ana}])
+    assert api.delete(f"/admin/pessoas/{ana}").status_code == 409
