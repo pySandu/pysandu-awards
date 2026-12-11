@@ -3,7 +3,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend import admin, auth, votacao
+from backend import admin, auth, cerimonia, votacao
 
 app = FastAPI(title="pySandu Awards")
 app.add_middleware(
@@ -15,6 +15,8 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(votacao.router)
+app.include_router(cerimonia.publico)
+app.include_router(cerimonia.controle)
 
 
 @app.get("/health")

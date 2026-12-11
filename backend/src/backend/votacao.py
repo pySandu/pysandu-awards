@@ -10,7 +10,15 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, selectinload
 
 from backend.db import get_session
-from backend.models import Categoria, Edicao, Votante, Voto
+from backend.models import (
+    Categoria,
+    Desempate,
+    Edicao,
+    Indicado,
+    Votante,
+    Voto,
+    VotoDesempate,
+)
 
 # O token vai no header, nunca na URL, para não aparecer em logs de acesso (R6).
 router = APIRouter(prefix="/cedula", tags=["votação"])
@@ -70,10 +78,57 @@ class CategoriaCedula(BaseModel):
     voto: VotoOut | None
 
 
+class DesempateCedula(BaseModel):
+    categoria: str
+    indicados: list[IndicadoCedula]
+    voto: int | None
+
+
 class Cedula(BaseModel):
     ano: int
     nome: str
     categorias: list[CategoriaCedula]
+    desempate: DesempateCedula | None = None
+
+
+def _desempate_aberto(session: Session, votante: Votante) -> Desempate | None:
+    return session.scalars(
+        select(Desempate)
+        .join(Categoria, Categoria.id == Desempate.categoria_id)
+        .where(Categoria.edicao_id == votante.edicao_id, Desempate.fechado_em.is_(None))
+    ).first()
+
+
+def _opcoes_do_desempate(
+    session: Session, d: Desempate, votante: Votante
+) -> list[Indicado]:
+    # Só os empatados, e o empatado não vê a si mesmo (R3, R5).
+    return [
+        i
+        for i in session.scalars(
+            select(Indicado).where(Indicado.id.in_(d.empatados)).order_by(Indicado.nome)
+        )
+        if i.pessoa_id is None or i.pessoa_id != votante.pessoa_id
+    ]
+
+
+def _desempate_cedula(session: Session, votante: Votante) -> DesempateCedula | None:
+    d = _desempate_aberto(session, votante)
+    if d is None:
+        return None
+    return DesempateCedula(
+        categoria=session.get_one(Categoria, d.categoria_id).nome,
+        indicados=[
+            IndicadoCedula(id=i.id, nome=i.nome)
+            for i in _opcoes_do_desempate(session, d, votante)
+        ],
+        voto=session.scalar(
+            select(VotoDesempate.indicado_id).where(
+                VotoDesempate.desempate_id == d.id,
+                VotoDesempate.token_hash == votante.token_hash,
+            )
+        ),
+    )
 
 
 @router.get("")
@@ -119,6 +174,7 @@ def cedula(votante: VotanteDep, session: SessionDep) -> Cedula:
             )
             for c in categorias
         ],
+        desempate=_desempate_cedula(session, votante),
     )
 
 
@@ -178,3 +234,31 @@ def votar(
     )
     session.commit()
     return VotoOut(indicado_id=indicado_id, texto=texto)
+
+
+class VotoDesempateIn(BaseModel):
+    indicado_id: int
+
+
+@router.put("/desempate")
+def votar_desempate(
+    body: VotoDesempateIn, votante: VotanteDep, session: SessionDep
+) -> VotoDesempateIn:
+    d = _desempate_aberto(session, votante)
+    if d is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "O desempate já foi fechado.")
+    if body.indicado_id not in {
+        i.id for i in _opcoes_do_desempate(session, d, votante)
+    }:
+        raise HTTPException(422, "Escolha um dos empatados.")
+    stmt = insert(VotoDesempate).values(
+        desempate_id=d.id, token_hash=votante.token_hash, indicado_id=body.indicado_id
+    )
+    session.execute(
+        stmt.on_conflict_do_update(
+            index_elements=["desempate_id", "token_hash"],
+            set_={"indicado_id": body.indicado_id},
+        )
+    )
+    session.commit()
+    return body
