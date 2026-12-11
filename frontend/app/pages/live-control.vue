@@ -3,10 +3,12 @@ useHead({ title: 'Live Control' })
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
-    <h1 class="text-2xl font-bold">Live Control</h1>
+  <div class="flex flex-col gap-6 pt-12">
+    <h1 class="titulo text-3xl">
+      Live Control
+    </h1>
     <AdminGate>
-      <p class="text-muted">Controle da revelação ao vivo (em construção).</p>
+      <LiveControl />
     </AdminGate>
   </div>
 </template>
