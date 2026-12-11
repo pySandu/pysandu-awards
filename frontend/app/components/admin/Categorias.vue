@@ -80,11 +80,17 @@ const apagar = (c: Categoria) =>
 // Ordem da cédula e da revelação; o Ballon D'or fica sempre por último.
 const votaveis = computed(() => props.detalhe.categorias.filter(c => !c.ballon_dor))
 
-function mover(c: Categoria, passo: -1 | 1) {
+// Digita a posição (1 = primeira) e a categoria vai direto para lá; as outras abrem espaço.
+function moverPara(c: Categoria, e: Event) {
+  const campo = e.target as HTMLInputElement
   const ids = votaveis.value.map(x => x.id)
-  const i = ids.indexOf(c.id)
-  ids.splice(i, 1)
-  ids.splice(i + passo, 0, c.id)
+  const de = ids.indexOf(c.id)
+  const para = Math.min(Math.max(Math.round(campo.valueAsNumber), 1), ids.length) - 1
+  // Volta ao número atual; se a API aceitar, a recarga mostra a posição nova.
+  campo.value = String(de + 1)
+  if (Number.isNaN(para) || para === de) return
+  ids.splice(de, 1)
+  ids.splice(para, 0, c.id)
   return acao(() => adminFetch(`/admin/edicoes/${props.detalhe.id}/ordem`, { method: 'PUT', body: { categorias: ids } }))
 }
 
@@ -158,23 +164,16 @@ const podeCriar = computed(() =>
             </div>
           </div>
           <div v-if="!c.ballon_dor" class="flex shrink-0 items-center gap-2">
-            <UButton
-              icon="i-lucide-arrow-up"
+            <UInput
+              type="number"
+              :model-value="votaveis.indexOf(c) + 1"
+              :min="1"
+              :max="votaveis.length"
               size="sm"
-              color="neutral"
-              variant="ghost"
-              :disabled="c.id === votaveis[0]?.id"
-              :aria-label="`Subir ${c.nome}`"
-              @click="mover(c, -1)"
-            />
-            <UButton
-              icon="i-lucide-arrow-down"
-              size="sm"
-              color="neutral"
-              variant="ghost"
-              :disabled="c.id === votaveis.at(-1)?.id"
-              :aria-label="`Descer ${c.nome}`"
-              @click="mover(c, 1)"
+              class="w-16"
+              :ui="{ base: 'tabular-nums text-center' }"
+              :aria-label="`Posição de ${c.nome} na cédula e na revelação`"
+              @change="(e: Event) => moverPara(c, e)"
             />
             <UBadge :color="ESTADOS[c.estado].cor" variant="subtle">
               {{ ESTADOS[c.estado].rotulo }}
