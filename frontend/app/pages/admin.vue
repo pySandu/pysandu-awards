@@ -3,10 +3,15 @@ useHead({ title: 'Admin' })
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
-    <h1 class="text-2xl font-bold">Admin</h1>
-    <AdminGate>
-      <AdminEdicoes />
+  <div class="pt-12">
+    <p class="text-sm text-muted">
+      pySandu Awards
+    </p>
+    <h1 class="titulo mt-1 text-4xl">
+      Preparar a edição
+    </h1>
+    <AdminGate class="mt-10">
+      <AdminPainel />
     </AdminGate>
   </div>
 </template>

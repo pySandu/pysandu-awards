@@ -1,3 +1,5 @@
+type Opcoes = NonNullable<Parameters<typeof $fetch>[1]>
+
 export function useApi() {
   const { apiBase } = useRuntimeConfig().public
   return $fetch.create({ baseURL: apiBase })
@@ -12,8 +14,8 @@ export function useAdminSession() {
     token.value = sessao.token
   }
 
-  function adminFetch<T>(path: string) {
-    return api<T>(path, { headers: { Authorization: `Bearer ${token.value ?? ''}` } })
+  function adminFetch<T>(path: string, opcoes: Opcoes = {}) {
+    return api<T>(path, { ...opcoes, headers: { Authorization: `Bearer ${token.value ?? ''}` } })
   }
 
   return { token, login, logout: () => (token.value = null), adminFetch }

@@ -38,6 +38,12 @@ Funcionalidade: Admin UI
       Quando o host cria a categoria "Melhor meme" com os indicados "Bruno" e "Caio"
       Então a edição "2026" passa a ter a categoria "Melhor meme" com 2 indicados
 
+    Cenário: Cadastrar categoria aberta a todo o grupo
+      Dado "Ana", "Bruno" e "Caio" votantes da edição "2026"
+      Quando o host cria a categoria "Mais atrasado" para todo o grupo
+      Então os indicados de "Mais atrasado" são "Ana", "Bruno" e "Caio"
+      E quem passar a votar na edição também vira indicado em "Mais atrasado"
+
     Cenário: Cadastrar indicado que não é pessoa
       Quando o host cria a categoria "Momento do ano" com o indicado "Churrasco de março"
       Então "Churrasco de março" é salvo como indicado sem vínculo com pessoa

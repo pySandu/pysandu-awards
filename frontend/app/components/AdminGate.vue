@@ -32,7 +32,7 @@ onMounted(verificar)
 
 <template>
   <slot v-if="autenticado" />
-  <form v-else class="mx-auto flex max-w-sm flex-col gap-3" @submit.prevent="entrar">
+  <form v-else class="flex max-w-sm flex-col gap-3" @submit.prevent="entrar">
     <UFormField label="Senha de admin" :error="erro || undefined">
       <UInput v-model="senha" type="password" autocomplete="current-password" required class="w-full" />
     </UFormField>
