@@ -1,11 +1,161 @@
 <script setup lang="ts">
+import { mensagemDeErro, type Cedula, type CategoriaCedula, type Voto } from '~/utils/tipos'
+
 definePageMeta({ layout: 'mobile' })
-useHead({ title: 'Votação' })
+useHead({ title: 'Sua cédula' })
+
+const route = useRoute()
+const api = useApi()
+// O token vai no header: a API nunca o recebe na URL (R6).
+const auth = { Authorization: `Bearer ${route.params.token}` }
+
+const cedula = ref<Cedula | null>(null)
+const erroCedula = ref('')
+const salvando = ref<number | null>(null)
+const erros = reactive<Record<number, string>>({})
+const textos = reactive<Record<number, string>>({})
+
+const total = computed(() => cedula.value?.categorias.length ?? 0)
+const votadas = computed(() => cedula.value?.categorias.filter(c => c.voto).length ?? 0)
+
+onMounted(async () => {
+  try {
+    cedula.value = await api<Cedula>('/cedula', { headers: auth })
+    for (const c of cedula.value.categorias) textos[c.id] = c.voto?.texto ?? ''
+  } catch (e) {
+    erroCedula.value = mensagemDeErro(e, 'Não deu para abrir sua cédula. Confira o link e tente de novo.')
+  }
+})
+
+// Cada escolha é salva na hora, antes de ir para a próxima categoria (R11).
+async function votar(c: CategoriaCedula, corpo: Partial<Voto>) {
+  salvando.value = c.id
+  erros[c.id] = ''
+  try {
+    c.voto = await api<Voto>(`/cedula/votos/${c.id}`, { method: 'PUT', body: corpo, headers: auth })
+    if (c.voto.texto !== null) textos[c.id] = c.voto.texto
+  } catch (e) {
+    erros[c.id] = mensagemDeErro(e, 'Seu voto não foi salvo. Tente de novo.')
+  } finally {
+    salvando.value = null
+  }
+}
+
+function textoMudou(c: CategoriaCedula) {
+  const t = textos[c.id]?.trim() ?? ''
+  return t !== '' && t !== (c.voto?.texto ?? '')
+}
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
-    <h1 class="text-xl font-bold">pySandu Awards</h1>
-    <p class="text-muted">A cédula de votação aparece aqui (em construção).</p>
+  <div>
+  <div v-if="erroCedula" class="py-28 text-center" role="alert">
+    <p class="titulo text-4xl">
+      Link sem efeito
+    </p>
+    <p class="mx-auto mt-4 max-w-xs text-muted">
+      {{ erroCedula }}
+    </p>
+  </div>
+
+  <p v-else-if="!cedula" class="py-28 text-center text-muted">
+    Abrindo sua cédula…
+  </p>
+
+  <template v-else>
+    <header class="border-b border-default pt-12 pb-8">
+      <p class="text-sm text-muted">
+        pySandu Awards
+      </p>
+      <p class="ano mt-1 text-8xl">
+        {{ cedula.ano }}
+      </p>
+      <h1 class="titulo mt-6 text-3xl">
+        A cédula de {{ cedula.nome }}
+      </h1>
+      <p class="mt-3 text-sm text-muted">
+        Cada escolha fica salva na hora. Dá para parar e voltar depois pelo mesmo link.
+      </p>
+      <div v-if="total" class="mt-8">
+        <p class="text-sm text-toned">
+          {{ votadas }} de {{ total }} categorias votadas
+        </p>
+        <UProgress
+          :model-value="votadas"
+          :max="total"
+          size="xs"
+          class="mt-2"
+          :aria-label="`${votadas} de ${total} categorias votadas`"
+        />
+      </div>
+    </header>
+
+    <p v-if="!total" class="py-20 text-center text-muted">
+      Nenhuma categoria está aberta agora. Volte quando o host abrir a votação.
+    </p>
+
+    <section
+      v-for="c in cedula.categorias"
+      :key="c.id"
+      class="border-b border-default py-9"
+      :aria-labelledby="`categoria-${c.id}`"
+    >
+      <div class="flex items-baseline justify-between gap-4">
+        <h2 :id="`categoria-${c.id}`" class="titulo text-[1.75rem]">
+          {{ c.nome }}
+        </h2>
+        <span v-if="c.voto" class="inline-flex shrink-0 items-center gap-1 text-sm text-primary">
+          <UIcon name="i-lucide-check" class="size-4" />
+          Votado
+        </span>
+      </div>
+
+      <template v-if="!c.texto_livre">
+        <URadioGroup
+          v-if="c.indicados.length"
+          :model-value="c.voto?.indicado_id ?? undefined"
+          :items="c.indicados.map(i => ({ label: i.nome, value: i.id }))"
+          :disabled="salvando === c.id"
+          :aria-labelledby="`categoria-${c.id}`"
+          variant="card"
+          size="xl"
+          class="mt-5"
+          :ui="{ fieldset: 'gap-2', item: 'min-h-12 items-center' }"
+          @update:model-value="(id) => votar(c, { indicado_id: Number(id) })"
+        />
+        <p v-else class="mt-4 text-sm text-muted">
+          Você é o único indicado aqui, então não há em quem votar.
+        </p>
+      </template>
+
+      <form v-else class="mt-5 flex flex-col gap-3" @submit.prevent="votar(c, { texto: textos[c.id] })">
+        <UTextarea
+          v-model="textos[c.id]"
+          :maxlength="280"
+          :rows="2"
+          autoresize
+          size="xl"
+          placeholder="Escreva sua resposta"
+          :aria-label="`Sua resposta para ${c.nome}`"
+          class="w-full"
+        />
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-xs text-dimmed">{{ textos[c.id]?.length ?? 0 }}/280</span>
+          <UButton
+            type="submit"
+            size="lg"
+            :loading="salvando === c.id"
+            :disabled="!textoMudou(c)"
+          >
+            {{ c.voto ? 'Trocar resposta' : 'Salvar resposta' }}
+          </UButton>
+        </div>
+      </form>
+
+      <p v-if="erros[c.id]" role="alert" class="mt-3 text-sm text-error">
+        {{ erros[c.id] }}
+      </p>
+    </section>
+  </template>
   </div>
 </template>

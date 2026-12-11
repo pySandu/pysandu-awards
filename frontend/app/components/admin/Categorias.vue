@@ -1,0 +1,169 @@
+<script setup lang="ts">
+import { mensagemDeErro, type Categoria, type EdicaoDetalhe, type Estado, type Pessoa } from '~/utils/tipos'
+
+const props = defineProps<{ detalhe: EdicaoDetalhe, pessoas: Pessoa[] }>()
+const emit = defineEmits<{ mudou: [] }>()
+const { adminFetch } = useAdminSession()
+const toast = useToast()
+
+const ESTADOS: Record<Estado, { rotulo: string, cor: 'neutral' | 'primary' | 'warning' }> = {
+  nao_aberta: { rotulo: 'Não aberta', cor: 'neutral' },
+  aberta: { rotulo: 'Votação aberta', cor: 'primary' },
+  fechada: { rotulo: 'Fechada', cor: 'warning' }
+}
+
+const nome = ref('')
+const textoLivre = ref(false)
+const pessoasIndicadas = ref<number[]>([])
+const outros = ref<string[]>([])
+const outroNome = ref('')
+const salvando = ref(false)
+
+function adicionarOutro() {
+  const n = outroNome.value.trim()
+  if (n && !outros.value.includes(n)) outros.value.push(n)
+  outroNome.value = ''
+}
+
+async function acao(fn: () => Promise<unknown>, sucesso?: string) {
+  try {
+    await fn()
+    if (sucesso) toast.add({ title: sucesso, color: 'success' })
+    emit('mudou')
+  } catch (e) {
+    toast.add({ title: mensagemDeErro(e), color: 'error' })
+  }
+}
+
+async function criar() {
+  salvando.value = true
+  const indicados = textoLivre.value
+    ? []
+    : [...pessoasIndicadas.value.map(pessoa_id => ({ pessoa_id })), ...outros.value.map(n => ({ nome: n }))]
+  await acao(async () => {
+    await adminFetch(`/admin/edicoes/${props.detalhe.id}/categorias`, {
+      method: 'POST',
+      body: { nome: nome.value, texto_livre: textoLivre.value, indicados }
+    })
+    nome.value = ''
+    pessoasIndicadas.value = []
+    outros.value = []
+  }, `Categoria “${nome.value}” criada`)
+  salvando.value = false
+}
+
+const mudarEstado = (c: Categoria, estado: Estado) =>
+  acao(() => adminFetch(`/admin/categorias/${c.id}`, { method: 'PATCH', body: { estado } }),
+    estado === 'aberta' ? `“${c.nome}” aberta para votos` : `“${c.nome}” fechada`)
+
+const apagar = (c: Categoria) =>
+  acao(() => adminFetch(`/admin/categorias/${c.id}`, { method: 'DELETE' }), `“${c.nome}” apagada`)
+
+const podeCriar = computed(() =>
+  nome.value.trim() && (textoLivre.value || pessoasIndicadas.value.length + outros.value.length > 0))
+</script>
+
+<template>
+  <div class="grid gap-12 lg:grid-cols-[1fr_20rem]">
+    <ol class="divide-y divide-default">
+      <li v-for="c in detalhe.categorias" :key="c.id" class="py-5">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div class="min-w-0">
+            <h3 class="titulo text-2xl" :class="{ 'text-primary italic': c.ballon_dor }">
+              {{ c.nome }}
+            </h3>
+            <p class="mt-1 text-sm text-muted">
+              <template v-if="c.ballon_dor">
+                Vai para quem venceu mais categorias. Revelado por último.
+              </template>
+              <template v-else-if="c.texto_livre">
+                Resposta escrita. Você escolhe a vencedora.
+              </template>
+              <template v-else>
+                {{ c.indicados.map(i => i.nome).join(', ') }}
+              </template>
+            </p>
+          </div>
+          <div v-if="!c.ballon_dor" class="flex shrink-0 items-center gap-2">
+            <UBadge :color="ESTADOS[c.estado].cor" variant="subtle">
+              {{ ESTADOS[c.estado].rotulo }}
+            </UBadge>
+            <UButton
+              v-if="c.estado !== 'aberta'"
+              size="sm"
+              variant="outline"
+              @click="mudarEstado(c, 'aberta')"
+            >
+              Abrir votação
+            </UButton>
+            <UButton
+              v-else
+              size="sm"
+              color="neutral"
+              variant="outline"
+              @click="mudarEstado(c, 'fechada')"
+            >
+              Fechar votação
+            </UButton>
+            <UButton
+              icon="i-lucide-trash-2"
+              size="sm"
+              color="error"
+              variant="ghost"
+              :aria-label="`Apagar a categoria ${c.nome}`"
+              @click="apagar(c)"
+            />
+          </div>
+        </div>
+      </li>
+    </ol>
+
+    <form class="flex flex-col gap-4 self-start border-t border-primary/40 pt-6" @submit.prevent="criar">
+      <h3 class="titulo text-xl">
+        Nova categoria
+      </h3>
+      <UFormField label="Nome" required>
+        <UInput v-model="nome" placeholder="Melhor meme" class="w-full" />
+      </UFormField>
+      <USwitch v-model="textoLivre" label="Resposta escrita" description="Os amigos escrevem; você escolhe a vencedora." />
+      <template v-if="!textoLivre">
+        <UFormField label="Pessoas indicadas">
+          <USelectMenu
+            v-model="pessoasIndicadas"
+            :items="pessoas"
+            value-key="id"
+            label-key="nome"
+            multiple
+            placeholder="Escolha do cadastro"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField label="Indicado que não é pessoa" help="Ex.: Churrasco de março">
+          <div class="flex gap-2">
+            <UInput v-model="outroNome" class="w-full" @keydown.enter.prevent="adicionarOutro" />
+            <UButton color="neutral" variant="outline" @click="adicionarOutro">
+              Adicionar
+            </UButton>
+          </div>
+        </UFormField>
+        <div v-if="outros.length" class="flex flex-wrap gap-2">
+          <UBadge
+            v-for="o in outros"
+            :key="o"
+            color="neutral"
+            variant="outline"
+            :label="o"
+            trailing-icon="i-lucide-x"
+            class="cursor-pointer"
+            role="button"
+            :aria-label="`Remover ${o}`"
+            @click="outros = outros.filter(x => x !== o)"
+          />
+        </div>
+      </template>
+      <UButton type="submit" block :loading="salvando" :disabled="!podeCriar">
+        Criar categoria
+      </UButton>
+    </form>
+  </div>
+</template>

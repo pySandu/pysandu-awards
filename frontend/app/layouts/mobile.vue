@@ -1,5 +1,5 @@
 <template>
-  <main class="mx-auto min-h-dvh w-full max-w-md p-4">
+  <main class="mx-auto min-h-dvh w-full max-w-md px-5 pb-16">
     <slot />
   </main>
 </template>

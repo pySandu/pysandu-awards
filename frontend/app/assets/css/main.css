@@ -1,2 +1,63 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
+
+/* Cerimônia: palco preto, ouro champanhe só onde importa. Reutilizado pela Live UI (M3). */
+@theme {
+  --font-sans: 'Manrope', system-ui, sans-serif;
+  --font-display: 'Bodoni Moda', 'Didot', serif;
+}
+
+@theme static {
+  --color-ouro-50: #fbf7ec;
+  --color-ouro-100: #f5ecd0;
+  --color-ouro-200: #ebd9a1;
+  --color-ouro-300: #dfc26e;
+  --color-ouro-400: #d2ad4b;
+  --color-ouro-500: #bf9437;
+  --color-ouro-600: #a0752b;
+  --color-ouro-700: #7f5925;
+  --color-ouro-800: #694923;
+  --color-ouro-900: #5a3e22;
+  --color-ouro-950: #33210f;
+}
+
+:root,
+.dark {
+  --ui-bg: #000;
+  --ui-bg-muted: var(--ui-color-neutral-950);
+  --ui-bg-elevated: var(--ui-color-neutral-900);
+  --ui-bg-accented: var(--ui-color-neutral-800);
+  --ui-border: var(--ui-color-neutral-800);
+  --ui-border-muted: var(--ui-color-neutral-900);
+  --ui-text: var(--ui-color-neutral-200);
+  --ui-text-highlighted: var(--ui-color-neutral-50);
+  --ui-primary: var(--ui-color-primary-400);
+  --ui-radius: 0.125rem;
+}
+
+body {
+  background: var(--ui-bg);
+}
+
+/* Títulos da cerimônia em didone, com algarismos de texto. */
+.titulo {
+  font-family: var(--font-display);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.05;
+  color: var(--ui-text-highlighted);
+}
+
+.ano {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-style: italic;
+  line-height: 0.9;
+  color: var(--ui-primary);
+  font-variant-numeric: lining-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ui-color-primary-300);
+  outline-offset: 2px;
+}
