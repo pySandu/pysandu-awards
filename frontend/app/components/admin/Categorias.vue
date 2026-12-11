@@ -56,6 +56,18 @@ const mudarEstado = (c: Categoria, estado: Estado) =>
   acao(() => adminFetch(`/admin/categorias/${c.id}`, { method: 'PATCH', body: { estado } }),
     estado === 'aberta' ? `“${c.nome}” aberta para votos` : `“${c.nome}” fechada`)
 
+const novoIndicado = reactive({ pessoa_id: undefined as number | undefined, nome: '' })
+
+function adicionarIndicado(c: Categoria) {
+  const body = novoIndicado.pessoa_id ? { pessoa_id: novoIndicado.pessoa_id } : { nome: novoIndicado.nome }
+  novoIndicado.pessoa_id = undefined
+  novoIndicado.nome = ''
+  return acao(() => adminFetch(`/admin/categorias/${c.id}/indicados`, { method: 'POST', body }))
+}
+
+const removerIndicado = (id: number, nome: string) =>
+  acao(() => adminFetch(`/admin/indicados/${id}`, { method: 'DELETE' }), `${nome} saiu da categoria`)
+
 const apagar = (c: Categoria) =>
   acao(() => adminFetch(`/admin/categorias/${c.id}`, { method: 'DELETE' }), `“${c.nome}” apagada`)
 
@@ -79,10 +91,51 @@ const podeCriar = computed(() =>
               <template v-else-if="c.texto_livre">
                 Resposta escrita. Você escolhe a vencedora.
               </template>
-              <template v-else>
-                {{ c.indicados.map(i => i.nome).join(', ') }}
-              </template>
             </p>
+            <div v-if="!c.ballon_dor && !c.texto_livre" class="mt-2 flex flex-wrap items-center gap-2">
+              <span
+                v-for="i in c.indicados"
+                :key="i.id"
+                class="inline-flex items-center gap-1 rounded-sm border border-default py-0.5 ps-2 text-sm"
+              >
+                {{ i.nome }}
+                <UButton
+                  icon="i-lucide-x"
+                  size="xs"
+                  color="neutral"
+                  variant="link"
+                  :aria-label="`Tirar ${i.nome} de ${c.nome}`"
+                  @click="removerIndicado(i.id, i.nome)"
+                />
+              </span>
+              <UPopover>
+                <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-plus">
+                  Indicado
+                </UButton>
+                <template #content>
+                  <form class="flex w-72 flex-col gap-3 p-4" @submit.prevent="adicionarIndicado(c)">
+                    <USelectMenu
+                      v-model="novoIndicado.pessoa_id"
+                      :items="pessoas"
+                      value-key="id"
+                      label-key="nome"
+                      placeholder="Pessoa do cadastro"
+                      aria-label="Pessoa do cadastro"
+                      :disabled="!!novoIndicado.nome"
+                    />
+                    <UInput
+                      v-model="novoIndicado.nome"
+                      placeholder="Ou algo que não é pessoa"
+                      aria-label="Indicado que não é pessoa"
+                      :disabled="!!novoIndicado.pessoa_id"
+                    />
+                    <UButton type="submit" block :disabled="!novoIndicado.pessoa_id && !novoIndicado.nome.trim()">
+                      Adicionar indicado
+                    </UButton>
+                  </form>
+                </template>
+              </UPopover>
+            </div>
           </div>
           <div v-if="!c.ballon_dor" class="flex shrink-0 items-center gap-2">
             <UBadge :color="ESTADOS[c.estado].cor" variant="subtle">

@@ -7,8 +7,12 @@ const toast = useToast()
 const url = (l: Link) => `${window.location.origin}/vote/${l.token}`
 
 async function copiar(l: Link) {
-  await navigator.clipboard.writeText(url(l))
-  toast.add({ title: `Link de ${l.nome} copiado`, color: 'success' })
+  try {
+    await navigator.clipboard.writeText(url(l))
+    toast.add({ title: `Link de ${l.nome} copiado`, color: 'success' })
+  } catch {
+    toast.add({ title: 'Não deu para copiar. Selecione o link e copie à mão.', color: 'warning' })
+  }
 }
 </script>
 
@@ -18,15 +22,27 @@ async function copiar(l: Link) {
     title="Links de votação"
     description="Copie e mande cada link agora. Eles não aparecem de novo; se perder um, reemita."
     :dismissible="false"
+    :close="false"
     @update:open="(o: boolean) => { if (!o) links = [] }"
   >
     <template #body>
       <ul class="divide-y divide-default">
-        <li v-for="l in links" :key="l.votante_id" class="flex items-center justify-between gap-3 py-3">
-          <span class="min-w-0 truncate">{{ l.nome }}</span>
-          <UButton size="sm" variant="outline" icon="i-lucide-copy" @click="copiar(l)">
-            Copiar link
-          </UButton>
+        <li v-for="l in links" :key="l.votante_id" class="py-3">
+          <div class="flex items-center justify-between gap-3">
+            <span class="min-w-0 truncate">{{ l.nome }}</span>
+            <UButton size="sm" variant="outline" icon="i-lucide-copy" @click="copiar(l)">
+              Copiar link
+            </UButton>
+          </div>
+          <UInput
+            :model-value="url(l)"
+            readonly
+            size="sm"
+            :aria-label="`Link de ${l.nome}`"
+            class="mt-2 w-full"
+            :ui="{ base: 'text-muted' }"
+            @focus="(e: FocusEvent) => (e.target as HTMLInputElement).select()"
+          />
         </li>
       </ul>
     </template>

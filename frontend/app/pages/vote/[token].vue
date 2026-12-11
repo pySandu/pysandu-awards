@@ -18,14 +18,25 @@ const textos = reactive<Record<number, string>>({})
 const total = computed(() => cedula.value?.categorias.length ?? 0)
 const votadas = computed(() => cedula.value?.categorias.filter(c => c.voto).length ?? 0)
 
-onMounted(async () => {
+async function carregar() {
   try {
     cedula.value = await api<Cedula>('/cedula', { headers: auth })
-    for (const c of cedula.value.categorias) textos[c.id] = c.voto?.texto ?? ''
+    // Não apaga o que o amigo está digitando.
+    for (const c of cedula.value.categorias) textos[c.id] ??= c.voto?.texto ?? ''
   } catch (e) {
+    // Numa nova busca, só um link recusado tira a cédula da tela; falha de rede, não.
+    if (cedula.value && (e as { status?: number }).status !== 401) return
     erroCedula.value = mensagemDeErro(e, 'Não deu para abrir sua cédula. Confira o link e tente de novo.')
   }
+}
+
+// Ao voltar para a aba, busca de novo: o host pode ter aberto uma categoria na festa (R10).
+const aoVoltar = () => document.visibilityState === 'visible' && carregar()
+onMounted(() => {
+  carregar()
+  document.addEventListener('visibilitychange', aoVoltar)
 })
+onUnmounted(() => document.removeEventListener('visibilitychange', aoVoltar))
 
 // Cada escolha é salva na hora, antes de ir para a próxima categoria (R11).
 async function votar(c: CategoriaCedula, corpo: Partial<Voto>) {
