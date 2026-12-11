@@ -42,7 +42,8 @@ watch(edicaoId, carregarEdicao)
 const abas = [
   { label: 'Categorias', slot: 'categorias' as const, icon: 'i-lucide-trophy' },
   { label: 'Votantes', slot: 'votantes' as const, icon: 'i-lucide-link' },
-  { label: 'Pessoas', slot: 'pessoas' as const, icon: 'i-lucide-users' }
+  { label: 'Pessoas', slot: 'pessoas' as const, icon: 'i-lucide-users' },
+  { label: 'Encerramento', slot: 'encerramento' as const, icon: 'i-lucide-archive' }
 ]
 </script>
 
@@ -92,6 +93,9 @@ const abas = [
       </template>
       <template #pessoas>
         <AdminPessoas :pessoas="pessoas" @mudou="carregarEdicao" />
+      </template>
+      <template #encerramento>
+        <AdminEncerramento :detalhe="detalhe" @mudou="carregarEdicao" />
       </template>
     </UTabs>
   </div>

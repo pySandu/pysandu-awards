@@ -113,6 +113,7 @@ class Votante(Base):
     token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
 
     pessoa: Mapped[Pessoa] = relationship()
+    edicao: Mapped[Edicao] = relationship()
 
 
 class Voto(Base):

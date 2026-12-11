@@ -1,7 +1,7 @@
 // Espelha as respostas da API (backend/src/backend/admin.py, votacao.py e cerimonia.py).
 export type Estado = 'nao_aberta' | 'aberta' | 'fechada'
 
-export interface Edicao { id: number, ano: number }
+export interface Edicao { id: number, ano: number, encerrada: boolean }
 export interface Pessoa { id: number, nome: string }
 export interface Indicado { id: number, nome: string, pessoa_id: number | null }
 export interface Categoria {

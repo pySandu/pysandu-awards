@@ -2,13 +2,22 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import delete, exists, select, update
+from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from backend.auth import require_admin
 from backend.db import get_session
-from backend.models import Categoria, Edicao, Indicado, Pessoa, Votante, Voto
+from backend.models import (
+    Categoria,
+    Desempate,
+    Edicao,
+    Indicado,
+    Pessoa,
+    Votante,
+    Voto,
+    VotoDesempate,
+)
 from backend.votacao import hash_token, novo_token
 
 # Toda rota de administração e de revelação entra neste router (R20).
@@ -43,6 +52,7 @@ def _get[T](session: Session, model: type[T], id: int, nome: str) -> T:
 class EdicaoOut(BaseModel):
     id: int
     ano: int
+    encerrada: bool = False
 
 
 class PessoaOut(BaseModel):
@@ -119,7 +129,7 @@ def sessao() -> dict[str, bool]:
 @router.get("/edicoes")
 def listar_edicoes(session: SessionDep) -> list[EdicaoOut]:
     edicoes = session.scalars(select(Edicao).order_by(Edicao.ano.desc()))
-    return [EdicaoOut(id=e.id, ano=e.ano) for e in edicoes]
+    return [_edicao_out(e) for e in edicoes]
 
 
 class EdicaoIn(BaseModel):
@@ -132,7 +142,46 @@ def criar_edicao(body: EdicaoIn, session: SessionDep) -> EdicaoOut:
     edicao.categorias.append(Categoria(nome=BALLON_DOR, ballon_dor=True))
     session.add(edicao)
     _commit(session, f"A edição {body.ano} já existe.")
-    return EdicaoOut(id=edicao.id, ano=edicao.ano)
+    return _edicao_out(edicao)
+
+
+def _edicao_out(e: Edicao) -> EdicaoOut:
+    return EdicaoOut(id=e.id, ano=e.ano, encerrada=e.encerrada_em is not None)
+
+
+@router.post("/edicoes/{edicao_id}/encerrar")
+def encerrar_edicao(edicao_id: int, session: SessionDep) -> EdicaoOut:
+    """Os links deixam de valer; nada é apagado (R18)."""
+    edicao = _get(session, Edicao, edicao_id, "Edição")
+    edicao.encerrada_em = edicao.encerrada_em or func.now()
+    session.commit()
+    return _edicao_out(edicao)
+
+
+@router.post("/edicoes/{edicao_id}/anonimizar")
+def anonimizar_votos(edicao_id: int, session: SessionDep) -> EdicaoOut:
+    """Desliga cada voto do hash do link; contagens e resultados ficam (R18, LGPD)."""
+    edicao = _get(session, Edicao, edicao_id, "Edição")
+    if edicao.encerrada_em is None:
+        # Com a edição aberta, o amigo votaria de novo sem substituir o voto anterior.
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Encerre a edição antes de anonimizar."
+        )
+    categorias = select(Categoria.id).where(Categoria.edicao_id == edicao_id)
+    session.execute(
+        update(Voto).where(Voto.categoria_id.in_(categorias)).values(token_hash=None)
+    )
+    session.execute(
+        update(VotoDesempate)
+        .where(
+            VotoDesempate.desempate_id.in_(
+                select(Desempate.id).where(Desempate.categoria_id.in_(categorias))
+            )
+        )
+        .values(token_hash=None)
+    )
+    session.commit()
+    return _edicao_out(edicao)
 
 
 @router.get("/edicoes/{edicao_id}")
@@ -152,8 +201,7 @@ def detalhar_edicao(edicao_id: int, session: SessionDep) -> EdicaoDetalhe:
         .order_by(Pessoa.nome)
     )
     return EdicaoDetalhe(
-        id=edicao.id,
-        ano=edicao.ano,
+        **_edicao_out(edicao).model_dump(),
         categorias=[_categoria_out(c) for c in categorias],
         votantes=[_votante_out(v) for v in votantes],
     )
@@ -430,10 +478,11 @@ def reemitir_link(votante_id: int, session: SessionDep) -> Link:
     token = novo_token()
     antigo, votante.token_hash = votante.token_hash, hash_token(token)
     if antigo is not None:
-        session.execute(
-            update(Voto)
-            .where(Voto.token_hash == antigo)
-            .values(token_hash=votante.token_hash)
-        )
+        for tabela in (Voto, VotoDesempate):
+            session.execute(
+                update(tabela)
+                .where(tabela.token_hash == antigo)
+                .values(token_hash=votante.token_hash)
+            )
     session.commit()
     return Link(votante_id=votante.id, nome=votante.pessoa.nome, token=token)
