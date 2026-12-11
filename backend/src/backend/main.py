@@ -8,7 +8,12 @@ from backend import admin, auth, votacao
 app = FastAPI(title="pySandu Awards")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o for o in os.environ.get("CORS_ORIGINS", "").split(",") if o],
+    # Tolera espaços e "/" final, erros comuns ao colar a URL no painel do Render.
+    allow_origins=[
+        o.strip().rstrip("/")
+        for o in os.environ.get("CORS_ORIGINS", "").split(",")
+        if o.strip()
+    ],
     allow_methods=["*"],
     allow_headers=["*"],
 )
