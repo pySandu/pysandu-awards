@@ -1,4 +1,4 @@
-// Espelha as respostas da API (backend/src/backend/admin.py e votacao.py).
+// Espelha as respostas da API (backend/src/backend/admin.py, votacao.py e cerimonia.py).
 export type Estado = 'nao_aberta' | 'aberta' | 'fechada'
 
 export interface Edicao { id: number, ano: number }
@@ -25,7 +25,44 @@ export interface CategoriaCedula {
   indicados: { id: number, nome: string }[]
   voto: Voto | null
 }
-export interface Cedula { ano: number, nome: string, categorias: CategoriaCedula[] }
+export interface DesempateCedula {
+  categoria: string
+  indicados: { id: number, nome: string }[]
+  voto: number | null
+}
+export interface Cedula {
+  ano: number
+  nome: string
+  categorias: CategoriaCedula[]
+  desempate: DesempateCedula | null
+}
+
+export type Passo = 'categoria' | 'indicados' | 'empate' | 'vencedor'
+export interface Vencedor { nome: string, vitorias: number | null }
+/** O que o telão mostra agora (público). */
+export interface Tela {
+  ano: number | null
+  passo: Passo | null
+  categoria: string | null
+  ballon_dor: boolean
+  indicados: string[]
+  empatados: string[]
+  vencedores: Vencedor[]
+}
+/** Live Control: a mesma tela, mais o progresso da noite. */
+export interface Controle {
+  edicao_id: number
+  revelando_id: number | null
+  passo: Passo | null
+  tela: Tela
+  reveladas: number
+  total: number
+  pendentes: { id: number, nome: string, aberta: boolean }[]
+  ballon_id: number
+  ballon_liberado: boolean
+  respostas: string[]
+  votos_desempate: number | null
+}
 
 /** Mensagem da API (`detail`) quando é texto; senão, a mensagem padrão. */
 export function mensagemDeErro(e: unknown, padrao = 'Algo deu errado. Tente de novo.') {

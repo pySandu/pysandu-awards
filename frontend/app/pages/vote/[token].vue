@@ -32,11 +32,31 @@ async function carregar() {
 
 // Ao voltar para a aba, busca de novo: o host pode ter aberto uma categoria na festa (R10).
 const aoVoltar = () => document.visibilityState === 'visible' && carregar()
+// Na cerimônia o desempate abre a qualquer momento: com a aba à vista, confere a cada 5 s (R3).
+// shortcut: consulta a cada 5 s durante toda a votação, o que mantém o Neon acordado;
+// ouvir /ao-vivo/eventos e buscar só na troca de passo se o custo pesar.
+let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
   carregar()
   document.addEventListener('visibilitychange', aoVoltar)
+  timer = setInterval(() => document.visibilityState === 'visible' && salvando.value === null && carregar(), 5000)
 })
-onUnmounted(() => document.removeEventListener('visibilitychange', aoVoltar))
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', aoVoltar)
+  clearInterval(timer)
+})
+
+const erroDesempate = ref('')
+async function votarDesempate(indicado_id: number) {
+  erroDesempate.value = ''
+  try {
+    await api('/cedula/desempate', { method: 'PUT', body: { indicado_id }, headers: auth })
+    cedula.value!.desempate!.voto = indicado_id
+  } catch (e) {
+    erroDesempate.value = mensagemDeErro(e, 'Seu voto não foi salvo. Tente de novo.')
+    await carregar()
+  }
+}
 
 // Cada escolha é salva na hora, antes de ir para a próxima categoria (R11).
 async function votar(c: CategoriaCedula, corpo: Partial<Voto>) {
@@ -101,7 +121,37 @@ function textoMudou(c: CategoriaCedula) {
       </div>
     </header>
 
-    <p v-if="!total" class="py-20 text-center text-muted">
+    <section
+      v-if="cedula.desempate"
+      class="-mx-5 mt-8 border border-primary/50 bg-primary/5 px-5 py-8 sm:mx-0"
+      aria-labelledby="desempate"
+    >
+      <p class="text-sm text-primary">
+        Desempate ao vivo
+      </p>
+      <h2 id="desempate" class="titulo mt-1 text-[1.75rem]">
+        {{ cedula.desempate.categoria }}
+      </h2>
+      <p class="mt-2 text-sm text-muted">
+        Deu empate. Escolha entre os empatados antes de o co-host fechar a votação.
+      </p>
+      <URadioGroup
+        v-if="cedula.desempate.indicados.length"
+        :model-value="cedula.desempate.voto ?? undefined"
+        :items="cedula.desempate.indicados.map(i => ({ label: i.nome, value: i.id }))"
+        aria-labelledby="desempate"
+        variant="card"
+        size="xl"
+        class="mt-5"
+        :ui="{ fieldset: 'gap-2', item: 'min-h-12 items-center' }"
+        @update:model-value="(id) => votarDesempate(Number(id))"
+      />
+      <p v-if="erroDesempate" role="alert" class="mt-3 text-sm text-error">
+        {{ erroDesempate }}
+      </p>
+    </section>
+
+    <p v-if="!total && !cedula.desempate" class="py-20 text-center text-muted">
       Nenhuma categoria está aberta agora. Volte quando o host abrir a votação.
     </p>
 
