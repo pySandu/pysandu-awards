@@ -34,7 +34,7 @@ erDiagram
 |-------|------|
 | R15: tudo pertence a uma edição | `categoria.edicao_id`; indicado, voto, resultado e desempate chegam à edição pela categoria. `votante.edicao_id` direto. Nome de categoria é único por edição (`edicao_id, nome`). |
 | R17: cadastro único da pessoa | `pessoa` não tem edição; cada `indicado`/`votante` aponta para a mesma `pessoa` em anos diferentes. Indicado que não é pessoa fica com `pessoa_id` nulo. |
-| Um voto por link por categoria | `UNIQUE (voto.token_hash, voto.categoria_id)`. |
+| Um top 3 por link por categoria | `UNIQUE (voto.token_hash, voto.categoria_id, voto.posicao)` e `UNIQUE (voto.token_hash, voto.categoria_id, voto.indicado_id)`; `posicao` de 1 a 3 vale 3, 2 ou 1 ponto. |
 | Voto não liga ao nome | `voto` guarda só o hash SHA-256 do token, sem FK para `votante`; nenhuma tabela guarda o token em texto puro. |
 | R18: anonimizar mantém totais | `voto.token_hash` aceita nulo; NULLs não colidem na unicidade, e as linhas (totais) continuam. |
 | Voto/resultado coerentes | FK composta `(indicado_id, categoria_id)` → `indicado (id, categoria_id)`: não dá para votar num indicado de outra categoria. |

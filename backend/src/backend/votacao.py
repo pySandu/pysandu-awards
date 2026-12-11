@@ -5,8 +5,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from backend.db import get_session
@@ -25,6 +26,7 @@ router = APIRouter(prefix="/cedula", tags=["votação"])
 bearer = HTTPBearer(auto_error=False)
 
 TEXTO_MAX = 280
+TOP = 3
 
 
 def novo_token() -> str:
@@ -67,8 +69,9 @@ class IndicadoCedula(BaseModel):
 
 
 class VotoOut(BaseModel):
-    indicado_id: int | None
-    texto: str | None
+    # Top 3 em ordem: o primeiro vale 3 pontos, o segundo 2, o terceiro 1.
+    indicados: list[int] = []
+    texto: str | None = None
 
 
 class CategoriaCedula(BaseModel):
@@ -142,14 +145,15 @@ def cedula(votante: VotanteDep, session: SessionDep) -> Cedula:
             Categoria.ballon_dor.is_(False),
         )
         .options(selectinload(Categoria.indicados))
-        .order_by(Categoria.id)
+        .order_by(Categoria.ordem, Categoria.id)
     ).all()
-    votos = {
-        v.categoria_id: v
-        for v in session.scalars(
-            select(Voto).where(Voto.token_hash == votante.token_hash)
-        )
-    }
+    votos: dict[int, VotoOut] = {}
+    for v in session.scalars(
+        select(Voto).where(Voto.token_hash == votante.token_hash).order_by(Voto.posicao)
+    ):
+        voto = votos.setdefault(v.categoria_id, VotoOut(texto=v.texto))
+        if v.indicado_id is not None:
+            voto.indicados.append(v.indicado_id)
     return Cedula(
         ano=session.get_one(Edicao, votante.edicao_id).ano,
         nome=votante.pessoa.nome,
@@ -167,11 +171,7 @@ def cedula(votante: VotanteDep, session: SessionDep) -> Cedula:
                     )
                     if i.pessoa_id is None or i.pessoa_id != votante.pessoa_id
                 ],
-                voto=VotoOut(
-                    indicado_id=votos[c.id].indicado_id, texto=votos[c.id].texto
-                )
-                if c.id in votos
-                else None,
+                voto=votos.get(c.id),
             )
             for c in categorias
         ],
@@ -180,7 +180,7 @@ def cedula(votante: VotanteDep, session: SessionDep) -> Cedula:
 
 
 class VotoIn(BaseModel):
-    indicado_id: int | None = None
+    indicados: list[int] | None = None
     texto: str | None = None
 
 
@@ -203,38 +203,57 @@ def votar(
             f"A votação de “{categoria.nome}” não está aberta.",
         )
 
-    indicado_id, texto = None, None
     if categoria.texto_livre:
         texto = (body.texto or "").strip()
-        if body.indicado_id is not None or not texto:
+        if body.indicados is not None or not texto:
             raise HTTPException(422, "Escreva sua resposta para esta categoria.")
         if len(texto) > TEXTO_MAX:
             raise HTTPException(422, f"A resposta passa de {TEXTO_MAX} caracteres.")
+        voto = VotoOut(texto=texto)
     else:
-        indicado = next(
-            (i for i in categoria.indicados if i.id == body.indicado_id), None
-        )
-        if body.texto is not None or indicado is None:
-            raise HTTPException(422, "Escolha um dos indicados desta categoria.")
-        if indicado.pessoa_id is not None and indicado.pessoa_id == votante.pessoa_id:
-            raise HTTPException(422, "Não dá para votar em si mesmo.")
-        indicado_id = indicado.id
+        voto = VotoOut(indicados=_top(categoria, body, votante))
 
     # Um voto por link por categoria: votar de novo substitui o anterior (R4).
-    stmt = insert(Voto).values(
-        token_hash=votante.token_hash,
-        categoria_id=categoria.id,
-        indicado_id=indicado_id,
-        texto=texto,
-    )
     session.execute(
-        stmt.on_conflict_do_update(
-            index_elements=["token_hash", "categoria_id"],
-            set_={"indicado_id": indicado_id, "texto": texto},
+        delete(Voto).where(
+            Voto.token_hash == votante.token_hash, Voto.categoria_id == categoria.id
         )
     )
-    session.commit()
-    return VotoOut(indicado_id=indicado_id, texto=texto)
+    session.add_all(
+        Voto(
+            token_hash=votante.token_hash,
+            categoria_id=categoria.id,
+            indicado_id=indicado_id,
+            texto=voto.texto,
+            posicao=posicao,
+        )
+        for posicao, indicado_id in enumerate(voto.indicados or [None], 1)
+    )
+    try:
+        session.commit()
+    except IntegrityError:
+        # Dois envios ao mesmo tempo do mesmo link: fica o primeiro.
+        session.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Seu voto mudou em outra aba. Tente de novo."
+        ) from None
+    return voto
+
+
+def _top(categoria: Categoria, body: VotoIn, votante: Votante) -> list[int]:
+    """Valida o top 3: indicados da categoria, sem repetir e sem o próprio votante."""
+    ids = body.indicados or []
+    validos = {i.id: i for i in categoria.indicados}
+    if body.texto is not None or not ids or any(i not in validos for i in ids):
+        raise HTTPException(422, "Escolha os indicados desta categoria.")
+    if any(validos[i].pessoa_id == votante.pessoa_id for i in ids):
+        raise HTTPException(422, "Não dá para votar em si mesmo.")
+    # Com menos de 3 opções (o votante não conta), escolhe todas.
+    opcoes = sum(i.pessoa_id != votante.pessoa_id for i in categoria.indicados)
+    precisa = min(TOP, opcoes)
+    if len(set(ids)) != len(ids) or len(ids) != precisa:
+        raise HTTPException(422, f"Escolha {precisa} indicados diferentes, em ordem.")
+    return ids
 
 
 class VotoDesempateIn(BaseModel):

@@ -191,7 +191,7 @@ def detalhar_edicao(edicao_id: int, session: SessionDep) -> EdicaoDetalhe:
         select(Categoria)
         .where(Categoria.edicao_id == edicao_id)
         .options(selectinload(Categoria.indicados))
-        .order_by(Categoria.ballon_dor, Categoria.id)
+        .order_by(Categoria.ballon_dor, Categoria.ordem, Categoria.id)
     )
     votantes = session.scalars(
         select(Votante)
@@ -326,8 +326,15 @@ def criar_categoria(
         if body.grupo
         else [_novo_indicado(session, i) for i in body.indicados]
     )
+    # Nova categoria entra no fim da fila.
+    ordem = session.scalar(
+        select(func.coalesce(func.max(Categoria.ordem), 0)).where(
+            Categoria.edicao_id == edicao_id
+        )
+    )
     categoria = Categoria(
         edicao_id=edicao_id,
+        ordem=ordem + 1,
         nome=body.nome.strip(),
         grupo=body.grupo,
         texto_livre=body.texto_livre,
@@ -337,6 +344,30 @@ def criar_categoria(
     _commit(session, f"Já existe a categoria “{categoria.nome}” nesta edição.")
     session.refresh(categoria)
     return _categoria_out(categoria)
+
+
+class OrdemIn(BaseModel):
+    categorias: list[int]
+
+
+@router.put("/edicoes/{edicao_id}/ordem")
+def ordenar_categorias(edicao_id: int, body: OrdemIn, session: SessionDep) -> None:
+    """Ordem da cédula e da revelação; o Ballon D'or fica sempre por último."""
+    _get(session, Edicao, edicao_id, "Edição")
+    categorias = {
+        c.id: c
+        for c in session.scalars(
+            select(Categoria).where(
+                Categoria.edicao_id == edicao_id, Categoria.ballon_dor.is_(False)
+            )
+        )
+    }
+    ids = body.categorias
+    if len(ids) != len(set(ids)) or set(ids) != categorias.keys():
+        raise HTTPException(422, "Envie todas as categorias da edição, uma vez cada.")
+    for ordem, cid in enumerate(ids, 1):
+        categorias[cid].ordem = ordem
+    session.commit()
 
 
 class CategoriaPatch(BaseModel):

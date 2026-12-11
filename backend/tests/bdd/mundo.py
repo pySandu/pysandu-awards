@@ -123,10 +123,12 @@ class Mundo:
         self.db.flush()
 
     def votar(self, nome, cat, alvo, ano: int = 2026, headers=None):
+        """alvo em 1º; completa o top 3 com os outros indicados, menos o próprio."""
         c = self.cat(cat, ano)
+        outros = [i for n, i in c["indicados"].items() if n not in (alvo, nome)]
         return self.api.put(
             f"/cedula/votos/{c['id']}",
-            json={"indicado_id": c["indicados"][alvo]},
+            json={"indicados": [c["indicados"][alvo], *outros][:3]},
             headers=headers or self.headers(nome),
         )
 

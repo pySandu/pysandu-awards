@@ -23,6 +23,7 @@ const proximo = computed(() => {
     case 'indicados': return 'Revelar o vencedor'
     case 'empate': return 'Fechar o desempate e revelar'
     default:
+      if (v.repetir) return `Mostrar “${v.repetir}” de novo`
       if (v.pendentes[0]) return `Mostrar “${v.pendentes[0].nome}”`
       return v.ballon_liberado ? 'Mostrar o Ballon D\'or' : 'Nada para revelar'
   }
@@ -31,7 +32,7 @@ const podeAvancar = computed(() => {
   const v = c.value
   if (!v || encerrada.value) return false
   if (textoLivre.value) return escolhidas.value.length > 0
-  return !livre.value || v.pendentes.length > 0 || v.ballon_liberado
+  return !livre.value || !!v.repetir || v.pendentes.length > 0 || v.ballon_liberado
 })
 
 async function carregar() {
@@ -59,6 +60,7 @@ async function comando(caminho: string, body: object) {
 
 const avancar = () =>
   comando('avancar', { revelando_id: c.value!.revelando_id, passo: c.value!.passo, textos: escolhidas.value })
+const voltar = () => comando('voltar', { revelando_id: c.value!.revelando_id, passo: c.value!.passo })
 const iniciar = (categoria_id: number) => comando('iniciar', { categoria_id })
 
 // Votos do desempate e categorias abertas mudam durante a festa.
@@ -89,7 +91,7 @@ onUnmounted(() => clearInterval(timer))
           <TelaoPasso :tela="c.tela" />
         </div>
         <p class="mt-2 text-xs text-dimmed">
-          O telão (/live) mostra exatamente isto.
+          O telão (/live) mostra exatamente isto
         </p>
       </section>
 
@@ -108,12 +110,24 @@ onUnmounted(() => clearInterval(timer))
       </fieldset>
 
       <p v-if="c.passo === 'empate'" class="text-toned">
-        Desempate aberto: {{ c.votos_desempate }} {{ c.votos_desempate === 1 ? 'voto recebido' : 'votos recebidos' }}.
+        Desempate aberto: {{ c.votos_desempate }} {{ c.votos_desempate === 1 ? 'voto recebido' : 'votos recebidos' }}
       </p>
 
-      <UButton size="xl" block :loading="enviando" :disabled="!podeAvancar" @click="avancar">
-        {{ proximo }}
-      </UButton>
+      <!-- Voltar só muda o telão: resultado já revelado não é apurado de novo. -->
+      <div class="flex gap-2">
+        <UButton
+          size="xl"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-arrow-left"
+          :disabled="!c.passo || enviando"
+          aria-label="Voltar um passo no telão"
+          @click="voltar"
+        />
+        <UButton size="xl" block :loading="enviando" :disabled="!podeAvancar" @click="avancar">
+          {{ proximo }}
+        </UButton>
+      </div>
     </div>
 
     <aside class="flex flex-col gap-4">
@@ -142,7 +156,7 @@ onUnmounted(() => clearInterval(timer))
           <span class="flex-1">
             Ballon D'or
             <span class="block text-xs text-dimmed">
-              {{ encerrada ? 'Revelado' : c.pendentes.length ? `Libera depois de ${c.pendentes.length} categoria(s)` : 'Liberado' }}
+              {{ encerrada ? 'Revelado' : c.pendentes.length ? `Libera depois de ${c.pendentes.length} ${c.pendentes.length === 1 ? 'categoria' : 'categorias'}` : 'Liberado' }}
             </span>
           </span>
           <UButton

@@ -52,7 +52,7 @@ const nomes = (l: string[]) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} e $
             {{ nomes(tela.empatados) }}
           </p>
           <p class="mt-[3cqw] text-[2.2cqw] text-muted">
-            Desempate aberto: votem pelo link da cédula, no celular.
+            Desempate aberto: votem pelo link da cédula, no celular
           </p>
         </template>
 
@@ -68,6 +68,27 @@ const nomes = (l: string[]) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} e $
           <p v-if="tela.ballon_dor && tela.vencedores[0]?.vitorias" class="mt-[2cqw] text-[2.4cqw] text-toned">
             {{ tela.vencedores[0].vitorias === 1 ? '1 categoria vencida' : `${tela.vencedores[0].vitorias} categorias vencidas` }} na noite
           </p>
+          <!-- O pódio entra depois do nome: a parte de cada um nos pontos da categoria. -->
+          <div v-if="tela.podio.length" class="podio mx-auto mt-[5cqw] w-[52cqw] text-start">
+            <p class="text-[1.6cqw] text-dimmed">
+              Pontos da categoria
+            </p>
+            <ol class="mt-[1.6cqw] flex flex-col gap-[1.6cqw]">
+              <li v-for="(f, i) in tela.podio" :key="f.nome" class="flex flex-col gap-[0.6cqw]">
+                <span class="flex items-baseline justify-between gap-[2cqw] text-[2.2cqw]">
+                  <span :class="i === 0 ? 'text-highlighted' : 'text-toned'">{{ f.nome }}</span>
+                  <span class="tabular-nums" :class="i === 0 ? 'text-primary' : 'text-muted'">{{ f.pct }}%</span>
+                </span>
+                <span class="block h-[0.3cqw] bg-accented">
+                  <span
+                    class="barra block h-full origin-left"
+                    :class="i === 0 ? 'bg-primary' : 'bg-(--ui-text-dimmed)'"
+                    :style="{ width: `${f.pct}%`, '--i': i }"
+                  />
+                </span>
+              </li>
+            </ol>
+          </div>
         </div>
       </template>
     </div>
@@ -95,6 +116,20 @@ const nomes = (l: string[]) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} e $
   animation: revela 1.8s cubic-bezier(0.2, 0.7, 0.1, 1) both 0.4s;
 }
 
+/* Depois do nome, o pódio aparece e as barras crescem da esquerda. */
+.podio {
+  animation: surge 0.7s ease both 2.4s;
+}
+
+.barra {
+  animation: cresce 0.9s cubic-bezier(0.2, 0.7, 0.1, 1) both;
+  animation-delay: calc(var(--i) * 0.15s + 2.7s);
+}
+
+@keyframes cresce {
+  from { transform: scaleX(0); }
+}
+
 @keyframes surge {
   from { opacity: 0; transform: translateY(0.4em); }
 }
@@ -104,7 +139,9 @@ const nomes = (l: string[]) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} e $
 
 @media (prefers-reduced-motion: reduce) {
   .indicado,
-  .vencedor {
+  .vencedor,
+  .podio,
+  .barra {
     animation: none;
   }
 }
