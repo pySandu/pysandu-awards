@@ -196,7 +196,7 @@ def _antigo_recusado(mundo, ctx, nome):
 )
 def _voto_mantido(mundo, nome, alvo, cat):
     [c] = [c for c in mundo.cedula(nome).json()["categorias"] if c["nome"] == cat]
-    assert c["voto"]["indicado_id"] == mundo.cat(cat)["indicados"][alvo]
+    assert c["voto"]["indicados"][0] == mundo.cat(cat)["indicados"][alvo]
 
 
 # --- R10 ---------------------------------------------------------------------

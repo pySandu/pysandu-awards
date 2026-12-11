@@ -137,7 +137,7 @@ def _cenario_voto(api):
     token = api.post(f"/admin/edicoes/{eid}/links").json()[0]["token"]
     api.put(
         f"/cedula/votos/{cat['id']}",
-        json={"indicado_id": cat["indicados"][0]["id"]},
+        json={"indicados": [i["id"] for i in cat["indicados"]]},
         headers={"Authorization": f"Bearer {token}"},
     ).raise_for_status()
     return eid, cat, v, token
@@ -151,7 +151,9 @@ def test_link_de_um_amigo_vazou(api):
         == 401
     )
     cedula = api.get("/cedula", headers={"Authorization": f"Bearer {novo}"}).json()
-    assert cedula["categorias"][0]["voto"]["indicado_id"] == cat["indicados"][0]["id"]
+    assert cedula["categorias"][0]["voto"]["indicados"] == [
+        i["id"] for i in cat["indicados"]
+    ]
 
 
 def test_apagar_com_votos_e_recusado(api, db):
@@ -160,7 +162,8 @@ def test_apagar_com_votos_e_recusado(api, db):
     assert (
         api.delete(f"/admin/indicados/{cat['indicados'][0]['id']}").status_code == 409
     )
-    assert db.scalar(select(func.count()).select_from(Voto)) == 1
+    # Uma linha por posição do top de Ana (Bruno, Caio).
+    assert db.scalar(select(func.count()).select_from(Voto)) == 2
 
 
 def test_host_nao_ve_votos_individuais(api):
@@ -243,7 +246,7 @@ def test_votado_no_grupo_nao_sai(api):
     alvo = next(i["id"] for i in cat["indicados"] if i["pessoa_id"] == dani)
     api.put(
         f"/cedula/votos/{cat['id']}",
-        json={"indicado_id": alvo},
+        json={"indicados": [alvo]},
         headers={"Authorization": f"Bearer {ana_token}"},
     ).raise_for_status()
     # Dani já tem link, e também recebeu voto: não pode sair.
@@ -284,3 +287,66 @@ def test_nao_remove_pessoa_indicada(api):
     ana = _pessoa(api, "Ana")
     _categoria(api, eid, "Melhor meme", [{"pessoa_id": ana}])
     assert api.delete(f"/admin/pessoas/{ana}").status_code == 409
+
+
+# --- Ordem das categorias ---------------------------------------------------
+
+
+def _ordem(api, eid):
+    return [c["nome"] for c in api.get(f"/admin/edicoes/{eid}").json()["categorias"]]
+
+
+def test_reordenar_categorias(api):
+    eid = _edicao(api)
+    ids = {n: _categoria(api, eid, n, texto_livre=True)["id"] for n in "ABC"}
+    assert _ordem(api, eid) == ["A", "B", "C", "Ballon D'or"]
+    r = api.put(
+        f"/admin/edicoes/{eid}/ordem",
+        json={"categorias": [ids["C"], ids["A"], ids["B"]]},
+    )
+    assert r.status_code == 200
+    # O Ballon D'or fica sempre por último.
+    assert _ordem(api, eid) == ["C", "A", "B", "Ballon D'or"]
+    # Nova categoria entra no fim.
+    _categoria(api, eid, "D", texto_livre=True)
+    assert _ordem(api, eid) == ["C", "A", "B", "D", "Ballon D'or"]
+
+
+def test_reordenar_exige_todas_as_categorias_da_edicao(api):
+    eid = _edicao(api)
+    a = _categoria(api, eid, "A", texto_livre=True)["id"]
+    b = _categoria(api, eid, "B", texto_livre=True)["id"]
+    outra = _categoria(api, _edicao(api, 2027), "X", texto_livre=True)["id"]
+    for ids in ([a], [a, a], [b, a, outra], [b, outra]):
+        r = api.put(f"/admin/edicoes/{eid}/ordem", json={"categorias": ids})
+        assert r.status_code == 422, ids
+    assert _ordem(api, eid) == ["A", "B", "Ballon D'or"]
+
+
+def test_ordem_vale_na_cedula_e_na_revelacao(api):
+    eid = _edicao(api)
+    ana, bruno = _pessoa(api, "Ana"), _pessoa(api, "Bruno")
+    api.post(f"/admin/edicoes/{eid}/votantes", json={"pessoa_id": ana})
+    ids = {}
+    for n in "AB":
+        c = _categoria(api, eid, n, [{"pessoa_id": bruno}])
+        api.patch(f"/admin/categorias/{c['id']}", json={"estado": "aberta"})
+        ids[n] = (c["id"], c["indicados"][0]["id"])
+    api.put(
+        f"/admin/edicoes/{eid}/ordem", json={"categorias": [ids["B"][0], ids["A"][0]]}
+    )
+    auth = {
+        "Authorization": f"Bearer {api.post(f'/admin/edicoes/{eid}/links').json()[0]['token']}"
+    }
+    assert [
+        c["nome"] for c in api.get("/cedula", headers=auth).json()["categorias"]
+    ] == ["B", "A"]
+    for cid, alvo in ids.values():
+        api.put(f"/cedula/votos/{cid}", json={"indicados": [alvo]}, headers=auth)
+    controle = api.get(f"/admin/edicoes/{eid}/revelacao").json()
+    assert [p["nome"] for p in controle["pendentes"]] == ["B", "A"]
+    r = api.post(
+        f"/admin/edicoes/{eid}/revelacao/avancar",
+        json={"revelando_id": None, "passo": None},
+    )
+    assert r.json()["tela"]["categoria"] == "B"

@@ -62,6 +62,7 @@ def _registrado(mundo, db, nome, cat):
         select(Voto).where(
             Voto.categoria_id == c["id"],
             Voto.token_hash == hash_token(mundo.tokens[nome]),
+            Voto.posicao == 1,
         )
     )
     assert voto is not None and voto.indicado_id == c["indicados"]["Bruno"]
@@ -94,7 +95,7 @@ def _restantes(mundo, ctx, k):
     for c in faltam:
         r = mundo.api.put(
             f"/cedula/votos/{c['id']}",
-            json={"indicado_id": c["indicados"][0]["id"]},
+            json={"indicados": [i["id"] for i in c["indicados"]][:3]},
             headers=mundo.headers("Ana"),
         )
         assert r.status_code == 200
@@ -110,6 +111,7 @@ def _um_voto(mundo, db, nome, n, cat, alvo):
         select(Voto).where(
             Voto.categoria_id == c["id"],
             Voto.token_hash == hash_token(mundo.tokens[nome]),
+            Voto.posicao == 1,
         )
     ).all()
     assert len(votos) == n and votos[0].indicado_id == c["indicados"][alvo]

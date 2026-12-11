@@ -14,6 +14,11 @@ const erroCedula = ref('')
 const salvando = ref<number | null>(null)
 const erros = reactive<Record<number, string>>({})
 const textos = reactive<Record<number, string>>({})
+// Top 3 em montagem: só vai para a API quando todas as posições estão escolhidas.
+const escolhas = reactive<Record<number, (number | undefined)[]>>({})
+const PONTOS = ['3 pontos', '2 pontos', '1 ponto']
+// Com menos de 3 opções (o próprio amigo não conta), ordena todas.
+const posicoes = (c: CategoriaCedula) => Math.min(3, c.indicados.length)
 
 const total = computed(() => cedula.value?.categorias.length ?? 0)
 const votadas = computed(() => cedula.value?.categorias.filter(c => c.voto).length ?? 0)
@@ -22,7 +27,10 @@ async function carregar() {
   try {
     cedula.value = await api<Cedula>('/cedula', { headers: auth })
     // Não apaga o que o amigo está digitando.
-    for (const c of cedula.value.categorias) textos[c.id] ??= c.voto?.texto ?? ''
+    for (const c of cedula.value.categorias) {
+      textos[c.id] ??= c.voto?.texto ?? ''
+      escolhas[c.id] ??= [...(c.voto?.indicados ?? [])]
+    }
   } catch (e) {
     // Numa nova busca, só um link recusado tira a cédula da tela; falha de rede, não.
     if (cedula.value && (e as { status?: number }).status !== 401) return
@@ -65,12 +73,27 @@ async function votar(c: CategoriaCedula, corpo: Partial<Voto>) {
   try {
     c.voto = await api<Voto>(`/cedula/votos/${c.id}`, { method: 'PUT', body: corpo, headers: auth })
     if (c.voto.texto !== null) textos[c.id] = c.voto.texto
+    else escolhas[c.id] = [...c.voto.indicados]
   } catch (e) {
     erros[c.id] = mensagemDeErro(e, 'Seu voto não foi salvo. Tente de novo.')
   } finally {
     salvando.value = null
   }
 }
+
+// Escolher quem já está em outra posição troca os dois de lugar.
+function escolher(c: CategoriaCedula, posicao: number, id: number) {
+  const lista = [...(escolhas[c.id] ?? [])]
+  const antes = lista.indexOf(id)
+  if (antes !== -1) lista[antes] = lista[posicao]
+  lista[posicao] = id
+  escolhas[c.id] = lista
+  // filter (não every): escolher o 2º antes do 1º deixa buracos no array.
+  if (faltam(c) === 0) votar(c, { indicados: lista.slice(0, posicoes(c)) as number[] })
+}
+
+const faltam = (c: CategoriaCedula) =>
+  posicoes(c) - (escolhas[c.id] ?? []).slice(0, posicoes(c)).filter(i => i !== undefined).length
 
 function textoMudou(c: CategoriaCedula) {
   const t = textos[c.id]?.trim() ?? ''
@@ -172,32 +195,34 @@ function textoMudou(c: CategoriaCedula) {
       </div>
 
       <template v-if="!c.texto_livre">
-        <!-- Muitas opções (categoria do grupo): lista com busca em vez de uma parede de cartões. -->
-        <USelectMenu
-          v-if="c.indicados.length > 6"
-          :model-value="c.voto?.indicado_id ?? undefined"
-          :items="c.indicados.map(i => ({ label: i.nome, value: i.id }))"
-          value-key="value"
-          :disabled="salvando === c.id"
+        <div
+          v-if="c.indicados.length"
+          role="group"
           :aria-labelledby="`categoria-${c.id}`"
-          :search-input="{ placeholder: 'Buscar no grupo' }"
-          placeholder="Escolha alguém do grupo"
-          size="xl"
-          class="mt-5 w-full"
-          @update:model-value="(id) => votar(c, { indicado_id: Number(id) })"
-        />
-        <URadioGroup
-          v-else-if="c.indicados.length"
-          :model-value="c.voto?.indicado_id ?? undefined"
-          :items="c.indicados.map(i => ({ label: i.nome, value: i.id }))"
-          :disabled="salvando === c.id"
-          :aria-labelledby="`categoria-${c.id}`"
-          variant="card"
-          size="xl"
-          class="mt-5"
-          :ui="{ fieldset: 'gap-2', item: 'min-h-12 items-center' }"
-          @update:model-value="(id) => votar(c, { indicado_id: Number(id) })"
-        />
+          class="mt-5 flex flex-col gap-3"
+        >
+          <UFormField
+            v-for="(pontos, k) in PONTOS.slice(0, posicoes(c))"
+            :key="k"
+            :label="`${k + 1}º lugar`"
+            :hint="pontos"
+          >
+            <USelectMenu
+              :model-value="escolhas[c.id]?.[k]"
+              :items="c.indicados.map(i => ({ label: i.nome, value: i.id }))"
+              value-key="value"
+              :disabled="salvando === c.id"
+              :search-input="c.indicados.length > 6 ? { placeholder: 'Buscar' } : false"
+              placeholder="Escolha"
+              size="xl"
+              class="w-full"
+              @update:model-value="(id) => escolher(c, k, Number(id))"
+            />
+          </UFormField>
+          <p v-if="faltam(c)" class="text-sm text-muted">
+            {{ faltam(c) === 1 ? 'Falta 1 escolha' : `Faltam ${faltam(c)} escolhas` }} para salvar.
+          </p>
+        </div>
         <p v-else class="mt-4 text-sm text-muted">
           Você é o único indicado aqui, então não há em quem votar.
         </p>

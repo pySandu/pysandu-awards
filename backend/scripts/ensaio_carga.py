@@ -56,7 +56,9 @@ async def amigo(api: str, site: str, token: str, ate: float) -> None:
                 "PUT",
                 f"/cedula/votos/{cat['id']}",
                 headers=h,
-                json={"indicado_id": cat["indicados"][0]["id"]},
+                json={"indicados": [i["id"] for i in cat["indicados"][:3]]}
+                if not cat["texto_livre"]
+                else {"texto": "Ensaio"},
             )
         while time.monotonic() < ate:
             await asyncio.sleep(5)

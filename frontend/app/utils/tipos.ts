@@ -17,7 +17,8 @@ export interface Votante { id: number, pessoa_id: number, nome: string, tem_link
 export interface EdicaoDetalhe extends Edicao { categorias: Categoria[], votantes: Votante[] }
 export interface Link { votante_id: number, nome: string, token: string }
 
-export interface Voto { indicado_id: number | null, texto: string | null }
+/** Top 3 em ordem (3, 2 e 1 ponto) ou, em texto livre, a resposta. */
+export interface Voto { indicados: number[], texto: string | null }
 export interface CategoriaCedula {
   id: number
   nome: string
@@ -39,6 +40,8 @@ export interface Cedula {
 
 export type Passo = 'categoria' | 'indicados' | 'empate' | 'vencedor'
 export interface Vencedor { nome: string, vitorias: number | null }
+/** Categoria já revelada (público, /resultados). */
+export interface ResultadoOut { categoria: string, vencedores: Vencedor[], revelado_em: string }
 /** O que o telão mostra agora (público). */
 export interface Tela {
   ano: number | null
@@ -48,6 +51,8 @@ export interface Tela {
   indicados: string[]
   empatados: string[]
   vencedores: Vencedor[]
+  /** Top 3 com o percentual dos pontos; só no passo do vencedor. */
+  podio: { nome: string, pct: number }[]
 }
 /** Live Control: a mesma tela, mais o progresso da noite. */
 export interface Controle {
@@ -62,6 +67,8 @@ export interface Controle {
   ballon_liberado: boolean
   respostas: string[]
   votos_desempate: number | null
+  /** Depois de voltar: a categoria já revelada que "Avançar" mostra de novo. */
+  repetir: string | null
 }
 
 /** Mensagem da API (`detail`) quando é texto; senão, a mensagem padrão. */

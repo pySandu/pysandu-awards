@@ -77,6 +77,17 @@ const removerIndicado = (id: number, nome: string) =>
 const apagar = (c: Categoria) =>
   acao(() => adminFetch(`/admin/categorias/${c.id}`, { method: 'DELETE' }), `“${c.nome}” apagada`)
 
+// Ordem da cédula e da revelação; o Ballon D'or fica sempre por último.
+const votaveis = computed(() => props.detalhe.categorias.filter(c => !c.ballon_dor))
+
+function mover(c: Categoria, passo: -1 | 1) {
+  const ids = votaveis.value.map(x => x.id)
+  const i = ids.indexOf(c.id)
+  ids.splice(i, 1)
+  ids.splice(i + passo, 0, c.id)
+  return acao(() => adminFetch(`/admin/edicoes/${props.detalhe.id}/ordem`, { method: 'PUT', body: { categorias: ids } }))
+}
+
 const podeCriar = computed(() =>
   nome.value.trim() && (tipo.value !== 'indicados' || pessoasIndicadas.value.length + outros.value.length > 0))
 </script>
@@ -87,7 +98,7 @@ const podeCriar = computed(() =>
       <li v-for="c in detalhe.categorias" :key="c.id" class="py-5">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="min-w-0">
-            <h3 class="titulo text-2xl" :class="{ 'text-primary italic': c.ballon_dor }">
+            <h3 class="titulo text-2xl" :class="{ 'text-primary': c.ballon_dor }">
               {{ c.nome }}
             </h3>
             <p class="mt-1 text-sm text-muted">
@@ -147,6 +158,24 @@ const podeCriar = computed(() =>
             </div>
           </div>
           <div v-if="!c.ballon_dor" class="flex shrink-0 items-center gap-2">
+            <UButton
+              icon="i-lucide-arrow-up"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              :disabled="c.id === votaveis[0]?.id"
+              :aria-label="`Subir ${c.nome}`"
+              @click="mover(c, -1)"
+            />
+            <UButton
+              icon="i-lucide-arrow-down"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              :disabled="c.id === votaveis.at(-1)?.id"
+              :aria-label="`Descer ${c.nome}`"
+              @click="mover(c, 1)"
+            />
             <UBadge :color="ESTADOS[c.estado].cor" variant="subtle">
               {{ ESTADOS[c.estado].rotulo }}
             </UBadge>
@@ -185,7 +214,7 @@ const podeCriar = computed(() =>
         Nova categoria
       </h3>
       <UFormField label="Nome" required>
-        <UInput v-model="nome" placeholder="Melhor meme" class="w-full" />
+        <UInput v-model="nome" placeholder="Melhor jogador" class="w-full" />
       </UFormField>
       <URadioGroup v-model="tipo" :items="TIPOS" variant="card" legend="Quem pode ser votado" />
       <template v-if="tipo === 'indicados'">

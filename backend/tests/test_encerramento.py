@@ -41,10 +41,8 @@ def _contagem(db, cid):
 
 def test_encerrar_a_edicao_nao_apaga_dados(api, db):
     eid, c, links = _cena(api)
-    bruno = c["indicados"][0]["id"]
-    api.put(
-        f"/cedula/votos/{c['id']}", json={"indicado_id": bruno}, headers=links["Ana"]
-    )
+    ids = [i["id"] for i in c["indicados"]]
+    api.put(f"/cedula/votos/{c['id']}", json={"indicados": ids}, headers=links["Ana"])
     antes = {
         m: db.scalar(select(func.count()).select_from(m))
         for m in (Categoria, Indicado, Voto, Resultado)
@@ -61,10 +59,10 @@ def test_encerrar_a_edicao_nao_apaga_dados(api, db):
 def test_anonimizar_votos_mantem_os_totais(api, db):
     eid, c, links = _cena(api)
     bruno, caio = (i["id"] for i in c["indicados"])
-    for quem, alvo in (("Ana", bruno), ("Caio", bruno), ("Bruno", caio)):
+    for quem, alvos in (("Ana", [bruno, caio]), ("Caio", [bruno]), ("Bruno", [caio])):
         api.put(
-            f"/cedula/votos/{c['id']}", json={"indicado_id": alvo}, headers=links[quem]
-        )
+            f"/cedula/votos/{c['id']}", json={"indicados": alvos}, headers=links[quem]
+        ).raise_for_status()
     antes = _contagem(db, c["id"])
 
     assert (
@@ -79,7 +77,7 @@ def test_anonimizar_votos_mantem_os_totais(api, db):
         )
         == 0
     )
-    assert _contagem(db, c["id"]) == antes == {"Bruno": 2, "Caio": 1}
+    assert _contagem(db, c["id"]) == antes == {"Bruno": 2, "Caio": 2}
 
 
 def test_anonimizar_alcanca_o_desempate(api, db):

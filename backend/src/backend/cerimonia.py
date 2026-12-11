@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel
-from sqlalchemy import distinct, exists, func, select
+from sqlalchemy import distinct, exists, func, literal, select
 from sqlalchemy.orm import Session
 
 from backend.auth import require_admin
@@ -45,11 +45,18 @@ class Posicao(NamedTuple):
     # indicado_id na categoria comum; pessoa_id no Ballon D'or.
     id: int
     nome: str
+    # Pontos do top 3 (3/2/1); no Ballon D'or, categorias vencidas.
     n: int
+    # Desempate em pontos: quem teve mais votos em 1º lugar.
+    primeiros: int = 0
+
+    @property
+    def placar(self) -> tuple[int, int]:
+        return self.n, self.primeiros
 
 
 def _ranking(session: Session, cat: Categoria) -> list[Posicao]:
-    """Mais votado primeiro; no Ballon D'or, quem venceu mais categorias (R13)."""
+    """Mais pontos primeiro; no Ballon D'or, quem venceu mais categorias (R13)."""
     if cat.ballon_dor:
         # Só indicado-pessoa concorre; prêmio dividido conta uma vitória para cada.
         n = func.count(distinct(Resultado.categoria_id))
@@ -63,30 +70,32 @@ def _ranking(session: Session, cat: Categoria) -> list[Posicao]:
             )
             .group_by(Pessoa.id)
         )
+        primeiros = literal(0)
     else:
-        n = func.count(Voto.id)
+        n = func.sum(4 - Voto.posicao)
+        primeiros = func.count().filter(Voto.posicao == 1)
         stmt = (
             select(Indicado.id, Indicado.nome, n)
             .join(Voto, Voto.indicado_id == Indicado.id)
             .where(Indicado.categoria_id == cat.id)
             .group_by(Indicado.id)
         )
-    return [
-        Posicao(*r)
-        for r in session.execute(stmt.order_by(n.desc(), stmt.selected_columns[1]))
-    ]
+    stmt = stmt.add_columns(primeiros).order_by(
+        n.desc(), primeiros.desc(), stmt.selected_columns[1]
+    )
+    return [Posicao(*r) for r in session.execute(stmt)]
 
 
 def _topo(ranking: list[Posicao]) -> list[Posicao]:
-    return [p for p in ranking if p.n == ranking[0].n]
+    return [p for p in ranking if p.placar == ranking[0].placar]
 
 
 def _finalistas(ranking: list[Posicao]) -> list[str]:
-    """Os 3 mais votados em ordem alfabética; empate no 3º lugar amplia a lista."""
+    """Os 3 mais pontuados em ordem alfabética; empate no 3º lugar amplia a lista."""
     if not ranking:
         return []
-    corte = ranking[min(FINALISTAS, len(ranking)) - 1].n
-    return sorted((p.nome for p in ranking if p.n >= corte), key=str.casefold)
+    corte = ranking[min(FINALISTAS, len(ranking)) - 1].placar
+    return sorted((p.nome for p in ranking if p.placar >= corte), key=str.casefold)
 
 
 def _revelada(session: Session, cat_id: int) -> bool:
@@ -106,7 +115,7 @@ def _pendentes(session: Session, edicao_id: int) -> list[Categoria]:
                 ~exists().where(Resultado.categoria_id == Categoria.id),
                 exists().where(Voto.categoria_id == Categoria.id),
             )
-            .order_by(Categoria.id)
+            .order_by(Categoria.ordem, Categoria.id)
         )
     )
 
@@ -126,6 +135,12 @@ class Vencedor(BaseModel):
     vitorias: int | None = None
 
 
+class Fatia(BaseModel):
+    nome: str
+    # Percentual dos pontos da categoria, arredondado.
+    pct: int
+
+
 class Tela(BaseModel):
     ano: int | None = None
     passo: Passo | None = None
@@ -134,6 +149,8 @@ class Tela(BaseModel):
     indicados: list[str] = []
     empatados: list[str] = []
     vencedores: list[Vencedor] = []
+    # Top 3 com o percentual dos pontos; só no passo do vencedor, nunca antes (R2).
+    podio: list[Fatia] = []
 
 
 def _edicao_ao_vivo(session: Session) -> Edicao | None:
@@ -184,6 +201,14 @@ def _tela(session: Session, edicao: Edicao | None) -> Tela:
             Vencedor(nome=texto or nome, vitorias=votos if cat.ballon_dor else None)
             for texto, nome, votos in rows
         ]
+        if not (cat.texto_livre or cat.ballon_dor):
+            ranking = _ranking(session, cat)
+            total = sum(p.n for p in ranking)
+            # Meio ponto sobe (12,5% → 13%), como se arredonda à mão.
+            tela.podio = [
+                Fatia(nome=p.nome, pct=(200 * p.n + total) // (2 * total))
+                for p in ranking[:3]
+            ]
     return tela
 
 
@@ -277,6 +302,8 @@ class Controle(BaseModel):
     respostas: list[str]
     # Desempate aberto: quantos votos já chegaram, sem dizer para quem.
     votos_desempate: int | None
+    # Depois de voltar: a categoria já revelada que "Avançar" mostra de novo.
+    repetir: str | None = None
 
 
 def _controle(session: Session, edicao: Edicao) -> Controle:
@@ -317,7 +344,15 @@ def _controle(session: Session, edicao: Edicao) -> Controle:
         ballon_liberado=not pendentes and not _revelada(session, ballon.id),
         respostas=respostas,
         votos_desempate=votos_desempate,
+        repetir=_repetir(session, edicao, cat),
     )
+
+
+def _repetir(session: Session, edicao: Edicao, cat: Categoria | None) -> str | None:
+    if edicao.passo not in (None, "vencedor") or (cat and cat.ballon_dor):
+        return None
+    depois = _reveladas_depois(session, edicao, cat)
+    return session.get_one(Categoria, depois[0]).nome if depois else None
 
 
 def _edicao_travada(session: Session, edicao_id: int) -> Edicao:
@@ -452,6 +487,36 @@ def _proxima(session: Session, edicao: Edicao) -> Categoria:
     return _ballon(session, edicao.id)
 
 
+def _reveladas(session: Session, edicao_id: int) -> list[int]:
+    """Categorias já reveladas, na ordem em que foram reveladas."""
+    return list(
+        session.scalars(
+            select(Resultado.categoria_id)
+            .join(Categoria, Categoria.id == Resultado.categoria_id)
+            .where(Categoria.edicao_id == edicao_id)
+            .group_by(Resultado.categoria_id)
+            .order_by(func.min(Resultado.id))
+        )
+    )
+
+
+def _reveladas_depois(
+    session: Session, edicao: Edicao, cat: Categoria | None
+) -> list[int]:
+    """Já reveladas depois da que está no telão (todas, se o telão está no começo)."""
+    reveladas = _reveladas(session, edicao.id)
+    return reveladas[reveladas.index(cat.id) + 1 :] if cat else reveladas
+
+
+def _seguinte(session: Session, edicao: Edicao, cat: Categoria | None) -> None:
+    """Depois de voltar, repete as categorias já reveladas antes de abrir uma nova."""
+    if depois := _reveladas_depois(session, edicao, cat):
+        # Repetição: só a tela anda; a apuração gravada não muda (R16).
+        edicao.revelando_id, edicao.passo = depois[0], "categoria"
+    else:
+        _iniciar(session, edicao, _proxima(session, edicao))
+
+
 class AvancarIn(BaseModel):
     # O passo que o co-host está vendo; se já mudou, o comando é recusado.
     revelando_id: int | None
@@ -469,16 +534,59 @@ def avancar(edicao_id: int, body: AvancarIn, session: SessionDep) -> Controle:
         case None | "vencedor":
             # Depois do Ballon D'or o telão fica nele: é o encerramento (R14).
             if not (cat and cat.ballon_dor):
-                _iniciar(session, edicao, _proxima(session, edicao))
+                _seguinte(session, edicao, cat)
         case "categoria" if cat.texto_livre:
-            _revelar_textos(session, cat, body.textos)
+            if not _revelada(session, cat.id):
+                _revelar_textos(session, cat, body.textos)
             edicao.passo = "vencedor"
         case "categoria":
             edicao.passo = "indicados"
         case "indicados":
-            edicao.passo = _apurar(session, cat)
+            d = _desempate(session, cat.id)
+            if d and d.fechado_em is None:
+                edicao.passo = "empate"
+            elif _revelada(session, cat.id):
+                edicao.passo = "vencedor"
+            else:
+                edicao.passo = _apurar(session, cat)
         case "empate":
             _fechar_desempate(session, cat)
             edicao.passo = "vencedor"
+    session.commit()
+    return _controle(session, edicao)
+
+
+class VoltarIn(BaseModel):
+    revelando_id: int | None
+    passo: Passo | None
+
+
+@controle.post("/edicoes/{edicao_id}/revelacao/voltar")
+def voltar(edicao_id: int, body: VoltarIn, session: SessionDep) -> Controle:
+    """Volta a tela um passo; votos, desempate e resultado gravado ficam como estão."""
+    edicao = _edicao_travada(session, edicao_id)
+    if (edicao.revelando_id, edicao.passo) != (body.revelando_id, body.passo):
+        raise _conflito("A revelação já tinha mudado. A tela foi atualizada.")
+    cat = session.get(Categoria, edicao.revelando_id) if edicao.revelando_id else None
+    match edicao.passo:
+        case None:
+            raise _conflito("O telão já está no começo.")
+        case "vencedor" if cat.texto_livre:
+            edicao.passo = "categoria"
+        case "vencedor" | "empate":
+            # Desempate fechado não reabre: volta direto para os indicados.
+            edicao.passo = "indicados"
+        case "indicados":
+            edicao.passo = "categoria"
+        case "categoria":
+            reveladas = _reveladas(session, edicao.id)
+            antes = (
+                reveladas[: reveladas.index(cat.id)]
+                if cat.id in reveladas
+                else reveladas
+            )
+            edicao.revelando_id, edicao.passo = (
+                (antes[-1], "vencedor") if antes else (None, None)
+            )
     session.commit()
     return _controle(session, edicao)

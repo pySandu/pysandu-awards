@@ -7,6 +7,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Integer,
+    SmallInteger,
     String,
     UniqueConstraint,
     false,
@@ -79,6 +80,8 @@ class Categoria(Base):
     estado: Mapped[str] = mapped_column(String(12), server_default="nao_aberta")
     # Criada com a edição e apurada pelas vitórias, nunca votada (R13).
     ballon_dor: Mapped[bool] = mapped_column(server_default=false())
+    # Ordem na cédula e na revelação, definida pelo host; o Ballon D'or fica por último.
+    ordem: Mapped[int] = mapped_column(server_default="0")
 
     edicao: Mapped[Edicao] = relationship(
         back_populates="categorias", foreign_keys=[edicao_id]
@@ -121,13 +124,16 @@ class Voto(Base):
 
     __tablename__ = "voto"
     __table_args__ = (
-        UniqueConstraint("token_hash", "categoria_id"),
+        # Uma linha por posição do top 3; texto livre usa só a posição 1.
+        UniqueConstraint("token_hash", "categoria_id", "posicao"),
+        UniqueConstraint("token_hash", "categoria_id", "indicado_id"),
         ForeignKeyConstraint(
             ["indicado_id", "categoria_id"], ["indicado.id", "indicado.categoria_id"]
         ),
         CheckConstraint(
             "(indicado_id IS NULL) <> (texto IS NULL)", name="voto_indicado_ou_texto"
         ),
+        CheckConstraint("posicao BETWEEN 1 AND 3", name="voto_posicao"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -138,6 +144,8 @@ class Voto(Base):
     # O tipo (indicado ou texto) conforme categoria.texto_livre é validado pela API de voto.
     indicado_id: Mapped[int | None]
     texto: Mapped[str | None] = mapped_column(String(280))
+    # 1º, 2º ou 3º lugar no top 3 de quem votou: vale 3, 2 ou 1 ponto.
+    posicao: Mapped[int] = mapped_column(SmallInteger, server_default="1")
 
 
 class Resultado(Base):
@@ -163,7 +171,7 @@ class Resultado(Base):
     indicado_id: Mapped[int | None]
     # Resposta vencedora escolhida pelo host numa categoria de texto livre.
     texto: Mapped[str | None] = mapped_column(String(280))
-    # Nulo quando o vencedor é escolhido pelo host, sem contagem.
+    # Pontos do top 3 (vitórias no Ballon D'or); nulo quando o host escolhe o vencedor.
     votos: Mapped[int | None]
     revelado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

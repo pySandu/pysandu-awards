@@ -121,7 +121,9 @@ def _vota(mundo, ctx, nome, alvo, cat):
 @then("o registro do voto contém o hash do token e o indicado")
 def _registro(mundo, db):
     voto = db.scalar(
-        select(Voto).where(Voto.token_hash == hash_token(mundo.tokens["Ana"]))
+        select(Voto).where(
+            Voto.token_hash == hash_token(mundo.tokens["Ana"]), Voto.posicao == 1
+        )
     )
     assert voto.indicado_id == mundo.cat("Melhor meme")["indicados"]["Bruno"]
 
@@ -132,7 +134,14 @@ def _sem_identidade(mundo, db, nome):
         select(Voto).where(Voto.token_hash == hash_token(mundo.tokens[nome]))
     )
     colunas = [c.name for c in Voto.__table__.columns]
-    assert colunas == ["id", "token_hash", "categoria_id", "indicado_id", "texto"]
+    assert colunas == [
+        "id",
+        "token_hash",
+        "categoria_id",
+        "indicado_id",
+        "texto",
+        "posicao",
+    ]
     valores = " ".join(str(getattr(voto, c)) for c in colunas)
     assert nome not in valores and mundo.tokens[nome] not in valores
 

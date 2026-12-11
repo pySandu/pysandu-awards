@@ -62,6 +62,17 @@ class Cerimonia:
             json={"revelando_id": c["revelando_id"], "passo": c["passo"], **body},
         )
 
+    def voltar(self):
+        c = self.controle()
+        return self.api.post(
+            f"/admin/edicoes/{self.eid}/revelacao/voltar",
+            json={"revelando_id": c["revelando_id"], "passo": c["passo"]},
+        )
+
+    def passo(self):
+        t = self.telao()
+        return t["categoria"], t["passo"]
+
     def iniciar(self, nome):
         return self.api.post(
             f"/admin/edicoes/{self.eid}/revelacao/iniciar",
@@ -142,8 +153,40 @@ def test_resultado_gravado_na_revelacao(api, cer, db):
     cer.categoria("Melhor meme", {"Bruno": 3, "Caio": 1})
     cer.revelar("Melhor meme")
     [r] = db.scalars(select(Resultado)).all()
-    assert r.indicado_id == cer.cats["Melhor meme"]["Bruno"] and r.votos == 3
+    # votos guarda os pontos: 3 votos em 1º lugar valem 9.
+    assert r.indicado_id == cer.cats["Melhor meme"]["Bruno"] and r.votos == 9
     assert r.revelado_em is not None
+
+
+def _ranqueados(cer, nome, votos):
+    """votos: {("Bruno", 1): 2, ...} = dois votos com o Bruno em 1º lugar."""
+    cid = cer.categoria(nome, dict.fromkeys({n for n, _ in votos}, 0))
+    for (n, posicao), k in votos.items():
+        cer.votos(cid, k, indicado_id=cer.cats[nome][n], posicao=posicao)
+    return cid
+
+
+def test_vence_quem_soma_mais_pontos(cer, db):
+    # Bruno: 2 × 1º = 6 pts. Caio: 1 × 1º + 2 × 2º = 7 pts.
+    _ranqueados(cer, "Melhor meme", {("Bruno", 1): 2, ("Caio", 1): 1, ("Caio", 2): 2})
+    cer.revelar("Melhor meme")
+    [r] = db.scalars(select(Resultado)).all()
+    assert r.indicado_id == cer.cats["Melhor meme"]["Caio"] and r.votos == 7
+
+
+def test_empate_em_pontos_decidido_por_votos_em_primeiro(cer, db):
+    # 3 pts cada; o Bruno tem um voto em 1º, o Caio nenhum.
+    _ranqueados(cer, "Melhor meme", {("Bruno", 1): 1, ("Caio", 2): 1, ("Caio", 3): 1})
+    cer.revelar("Melhor meme")
+    assert cer.controle()["passo"] == "vencedor"
+    [r] = db.scalars(select(Resultado)).all()
+    assert r.indicado_id == cer.cats["Melhor meme"]["Bruno"]
+
+
+def test_empate_em_pontos_e_primeiros_abre_desempate(cer):
+    _ranqueados(cer, "Melhor meme", {("Bruno", 1): 1, ("Caio", 1): 1})
+    cer.revelar("Melhor meme")
+    assert cer.controle()["passo"] == "empate"
 
 
 def test_resultado_gravado_nao_e_recalculado(api, cer, db):
@@ -422,3 +465,105 @@ def test_reemitir_link_leva_o_voto_do_desempate(api, cer, empate, db):
     assert api.get("/cedula", headers=auth).json()["desempate"]["voto"] == caio
     api.put("/cedula/desempate", json={"indicado_id": caio}, headers=auth)
     assert cer.controle()["votos_desempate"] == 1
+
+
+# --- Voltar no Live Control: só a tela volta, o resultado gravado fica (R16) ---
+
+
+def test_voltar_passo_a_passo_ate_o_inicio(cer, db):
+    cer.categoria("Melhor meme", {"Bruno": 3, "Caio": 1})
+    cer.revelar("Melhor meme")
+    for esperado in (
+        ("Melhor meme", "indicados"),
+        ("Melhor meme", "categoria"),
+        (None, None),
+    ):
+        assert cer.voltar().status_code == 200
+        assert cer.passo() == esperado
+    assert cer.voltar().status_code == 409
+    # Avançar de novo repete a revelação sem apurar outra vez.
+    for _ in range(3):
+        assert cer.avancar().status_code == 200
+    assert cer.passo() == ("Melhor meme", "vencedor")
+    assert len(db.scalars(select(Resultado)).all()) == 1
+
+
+def test_voltar_para_a_categoria_anterior_e_repetir(cer, db):
+    cer.categoria("Melhor meme", {"Bruno": 3, "Caio": 1})
+    cer.categoria("Mais atrasado", {"Caio": 2, "Dani": 1})
+    cer.revelar("Melhor meme")
+    cer.avancar()
+    while cer.controle()["passo"] != "vencedor":
+        cer.avancar()
+    assert cer.passo() == ("Mais atrasado", "vencedor")
+    for _ in range(3):
+        cer.voltar()
+    assert cer.passo() == ("Melhor meme", "vencedor")
+    assert cer.controle()["repetir"] == "Mais atrasado"
+    cer.avancar()
+    assert cer.passo() == ("Mais atrasado", "categoria")
+    cer.avancar()
+    cer.avancar()
+    assert cer.passo() == ("Mais atrasado", "vencedor")
+    assert len(db.scalars(select(Resultado)).all()) == 2
+
+
+def test_voltar_de_uma_categoria_ainda_nao_revelada(cer):
+    cer.categoria("Melhor meme", {"Bruno": 3, "Caio": 1})
+    cer.categoria("Mais atrasado", {"Caio": 2, "Dani": 1})
+    cer.revelar("Melhor meme")
+    cer.avancar()
+    assert cer.passo() == ("Mais atrasado", "categoria")
+    cer.voltar()
+    assert cer.passo() == ("Melhor meme", "vencedor")
+    assert cer.controle()["repetir"] is None
+    cer.avancar()
+    assert cer.passo() == ("Mais atrasado", "categoria")
+
+
+def test_voltar_com_passo_desatualizado_e_recusado(api, cer):
+    cer.categoria("Melhor meme", {"Bruno": 3, "Caio": 1})
+    cer.revelar("Melhor meme")
+    url = f"/admin/edicoes/{cer.eid}/revelacao/voltar"
+    corpo = {"revelando_id": cer.cats["Melhor meme"]["id"], "passo": "indicados"}
+    assert api.post(url, json=corpo).status_code == 409
+    assert cer.telao()["passo"] == "vencedor"
+
+
+def test_voltar_no_desempate_nao_abre_outro(cer, empate, db):
+    assert cer.voltar().status_code == 200
+    assert cer.passo() == ("Melhor meme", "indicados")
+    cer.avancar()
+    assert cer.passo() == ("Melhor meme", "empate")
+    assert len(db.scalars(select(Desempate)).all()) == 1
+    cer.desempatar({"Bruno": 3, "Caio": 1})
+    cer.avancar()
+    cer.voltar()
+    cer.avancar()
+    assert cer.passo() == ("Melhor meme", "vencedor")
+    assert [v["nome"] for v in cer.telao()["vencedores"]] == ["Bruno"]
+
+
+# --- Pódio: percentual dos pontos do top 3, só no passo do vencedor ----------
+
+
+def test_vencedor_mostra_o_percentual_do_top_3(cer):
+    # Pontos: Bruno 12, Caio 6, Dani 3, Edu 3 → 50%, 25%, 13% (Dani vence Edu no nome).
+    cer.categoria("Melhor meme", {"Bruno": 4, "Caio": 2, "Dani": 1, "Edu": 1})
+    cer.avancar()
+    cer.avancar()
+    assert cer.telao()["podio"] == []
+    cer.avancar()
+    assert cer.telao()["podio"] == [
+        {"nome": "Bruno", "pct": 50},
+        {"nome": "Caio", "pct": 25},
+        {"nome": "Dani", "pct": 13},
+    ]
+
+
+def test_texto_livre_e_ballon_dor_sem_percentual(cer):
+    cid = cer.categoria("Frase do ano", texto_livre=True)
+    cer.votos(cid, 1, texto="Partiu")
+    cer.iniciar("Frase do ano")
+    cer.avancar(textos=["Partiu"])
+    assert cer.telao()["passo"] == "vencedor" and cer.telao()["podio"] == []
