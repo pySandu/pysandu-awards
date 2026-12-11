@@ -1,6 +1,11 @@
 # Created by https://www.toptal.com/developers/gitignore/api/python,nuxtjs,visualstudiocode,linux,windows,macos
 # Edit at https://www.toptal.com/developers/gitignore?templates=python,nuxtjs,visualstudiocode,linux,windows,macos
 
+#Claude
+.claude/
+.agents/
+skills-lock.json
+
 ### Linux ###
 *~
 
@@ -280,3 +285,6 @@ $RECYCLE.BIN/
 *.lnk
 
 # End of https://www.toptal.com/developers/gitignore/api/python,nuxtjs,visualstudiocode,linux,windows,macos
+.neon
+.env.local
+.vercel
