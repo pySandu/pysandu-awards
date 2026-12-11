@@ -1,0 +1,33 @@
+# Acorda o backend no Render (o free suspende após ~15 min ociosos) e o mantém ativo
+# durante a cerimônia (#21, E3). Rodar 1 hora antes: Actions › Acordar API › Run workflow.
+name: Acordar API
+
+on:
+  workflow_dispatch:
+    inputs:
+      horas:
+        description: Por quantas horas manter acordado (máx. 5)
+        default: "5"
+      url:
+        description: URL da API
+        default: https://pysandu-awards-api.onrender.com
+
+jobs:
+  acordar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      URL: ${{ inputs.url }}
+      HORAS: ${{ inputs.horas }}
+    steps:
+      - name: Acordar e conferir
+        # O primeiro acesso após suspensão leva ~1 min; falha se a API não responder.
+        run: curl -fsS --retry 10 --retry-delay 15 --retry-all-errors -m 60 "$URL/health"
+      - name: Manter acordado
+        run: |
+          case "$HORAS" in [1-5]) ;; *) echo "::error::horas deve ser de 1 a 5"; exit 1 ;; esac
+          fim=$(( $(date +%s) + HORAS * 3600 ))
+          while [ "$(date +%s)" -lt "$fim" ]; do
+            curl -fsS --retry 3 --retry-all-errors -m 60 "$URL/health" || echo "::warning::ping falhou"
+            sleep 300
+          done
